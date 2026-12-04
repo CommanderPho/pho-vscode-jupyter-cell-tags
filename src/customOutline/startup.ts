@@ -64,9 +64,13 @@ export function registerCustomOutline(context: vscode.ExtensionContext): void {
 
     // Sync outline -> editor when tree view selection changes.
     // Skip reveal-driven selection so editor-to-outline sync cannot steal focus.
+    // Invisible trees never push selections (stand-in for user intent without a focus API).
     context.subscriptions.push(
         treeView.onDidChangeSelection(async event => {
             if (selectionSync.isSyncingFromEditor()) {
+                return;
+            }
+            if (!treeView.visible) {
                 return;
             }
             await selectionSync.syncOutlineToEditor(event.selection);
@@ -84,6 +88,10 @@ export function registerCustomOutline(context: vscode.ExtensionContext): void {
             return;
         }
         detectorSub = selectionDetector.onSelectionChange(async (editor, _selections) => {
+            // Outline-driven / programmatic notebook writes must not bounce into reveal.
+            if (selectionDetector.isProgrammaticChange(editor) || selectionSync.isSyncingFromOutline()) {
+                return;
+            }
             const items = provider.getOutlineItems();
             await selectionSync.syncEditorToOutline(editor, items);
         });

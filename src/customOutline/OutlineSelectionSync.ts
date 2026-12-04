@@ -37,6 +37,10 @@ function cellIndexOfTreeItem(item: vscode.TreeItem): number | undefined {
     return undefined;
 }
 
+function selectionIdsKey(selectedItems: readonly vscode.TreeItem[]): string {
+    return selectedItems.map(item => item.id ?? '').join('\0');
+}
+
 /**
  * Implements bidirectional synchronization between editor selections and
  * the custom notebook outline view, reusing SelectionChangeDetector.
@@ -44,6 +48,10 @@ function cellIndexOfTreeItem(item: vscode.TreeItem): number | undefined {
 export class OutlineSelectionSync implements IOutlineSelectionSync {
     private currentSectionKey: string | undefined;
     private syncingFromEditor = false;
+    private syncingFromOutline = false;
+    private pendingOutlineSelection: readonly vscode.TreeItem[] | undefined;
+    private outlineToEditorDrain: Promise<void> | undefined;
+    private lastAppliedSelectionKey: string | undefined;
 
     constructor(
         private readonly treeView: vscode.TreeView<NotebookTreeItem>
@@ -51,6 +59,10 @@ export class OutlineSelectionSync implements IOutlineSelectionSync {
 
     isSyncingFromEditor(): boolean {
         return this.syncingFromEditor;
+    }
+
+    isSyncingFromOutline(): boolean {
+        return this.syncingFromOutline;
     }
 
     /**
@@ -108,12 +120,49 @@ export class OutlineSelectionSync implements IOutlineSelectionSync {
 
     /**
      * Sync outline item selections to the notebook editor.
-     * Each selected heading or executed-cell row selects its cell.
+     * Latest-wins coalesce so overlapping calls cannot apply a stale subset.
      * Reveals the last selected item so plain click still navigates.
      */
     async syncOutlineToEditor(selectedItems: readonly vscode.TreeItem[]): Promise<void> {
+        if (!selectedItems.length) {
+            return;
+        }
+
+        this.pendingOutlineSelection = selectedItems;
+        if (!this.outlineToEditorDrain) {
+            this.outlineToEditorDrain = this.drainOutlineToEditor().finally(() => {
+                this.outlineToEditorDrain = undefined;
+            });
+        }
+        await this.outlineToEditorDrain;
+    }
+
+    private async drainOutlineToEditor(): Promise<void> {
+        this.syncingFromOutline = true;
+        try {
+            while (this.pendingOutlineSelection) {
+                const next = this.pendingOutlineSelection;
+                this.pendingOutlineSelection = undefined;
+                await this.applyOutlineSelection(next);
+            }
+        } finally {
+            // Keep the flag until after selection events from this apply settle.
+            queueMicrotask(() => {
+                if (!this.outlineToEditorDrain) {
+                    this.syncingFromOutline = false;
+                }
+            });
+        }
+    }
+
+    private async applyOutlineSelection(selectedItems: readonly vscode.TreeItem[]): Promise<void> {
         const editor = vscode.window.activeNotebookEditor;
         if (!editor || !selectedItems.length) {
+            return;
+        }
+
+        const selectionKey = selectionIdsKey(selectedItems);
+        if (selectionKey === this.lastAppliedSelectionKey) {
             return;
         }
 
@@ -136,6 +185,8 @@ export class OutlineSelectionSync implements IOutlineSelectionSync {
                 const revealRange = new vscode.NotebookRange(revealIndex, revealIndex + 1);
                 editor.revealRange(revealRange, vscode.NotebookEditorRevealType.AtTop);
             }
+
+            this.lastAppliedSelectionKey = selectionKey;
         } catch (error) {
             log(`Failed to sync custom outline selection to editor: ${error}`);
         }

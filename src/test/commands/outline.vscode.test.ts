@@ -106,4 +106,40 @@ suite('Custom outline commands', () => {
 
 		assert.deepStrictEqual(selectedStarts(editor), [Fixture.heading, Fixture.taggedB].sort((a, b) => a - b));
 	});
+
+	test('syncOutlineToEditor coalesces concurrent calls to the latest selection', async () => {
+		const treeView = {
+			reveal: async () => undefined
+		} as unknown as vscode.TreeView<NotebookTreeItem>;
+		const sync = new OutlineSelectionSync(treeView);
+
+		const first = headingItem(Fixture.heading, 'Heading', editor.notebook.cellCount);
+		const second = headingItem(Fixture.childHeading, 'Child', Fixture.taggedA + 1);
+		const third = new ExecutedCellLineItem(Fixture.taggedB, '#00ff00');
+
+		await Promise.all([
+			sync.syncOutlineToEditor([first]),
+			sync.syncOutlineToEditor([first, second]),
+			sync.syncOutlineToEditor([third])
+		]);
+
+		assert.deepStrictEqual(selectedStarts(editor), [Fixture.taggedB]);
+	});
+
+	test('syncOutlineToEditor skips re-apply when selection ids are unchanged', async () => {
+		const treeView = {
+			reveal: async () => undefined
+		} as unknown as vscode.TreeView<NotebookTreeItem>;
+		const sync = new OutlineSelectionSync(treeView);
+
+		const heading = headingItem(Fixture.heading, 'Heading', editor.notebook.cellCount);
+		await sync.syncOutlineToEditor([heading]);
+		assert.deepStrictEqual(selectedStarts(editor), [Fixture.heading]);
+
+		selectCells(editor, Fixture.taggedA);
+		assert.deepStrictEqual(selectedStarts(editor), [Fixture.taggedA]);
+
+		await sync.syncOutlineToEditor([heading]);
+		assert.deepStrictEqual(selectedStarts(editor), [Fixture.taggedA]);
+	});
 });
