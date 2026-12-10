@@ -1,4 +1,10 @@
 import * as vscode from 'vscode';
+import {
+    DEFAULT_GIT_HEAT_COLOR,
+    DEFAULT_GIT_HEAT_MAX_COUNT,
+    buildHeatIconSvg,
+    heatIntensity
+} from './outlineGitHeat';
 
 /**
  * Represents a markdown heading with its text, level, and position
@@ -22,6 +28,10 @@ export class OutlineItem extends vscode.TreeItem {
     private baseIcon: vscode.ThemeIcon;
     private inView: boolean = false;
     private baseLabel: string;
+    private showCellIndices: boolean;
+    private gitHeatCount: number = 0;
+    private gitHeatMaxCount: number = DEFAULT_GIT_HEAT_MAX_COUNT;
+    private gitHeatColor: string = DEFAULT_GIT_HEAT_COLOR;
 
     /**
      * Creates a new outline item
@@ -41,11 +51,9 @@ export class OutlineItem extends vscode.TreeItem {
 
         // Respect configuration for showing cell indices in the outline
         const config = vscode.workspace.getConfiguration('jupyter-cell-tags.customOutline');
-        const showCellIndices = config.get<boolean>('showCellIndices', false);
-        this.description = showCellIndices ? `Cell ${cellIndex}` : undefined;
-        
-        // Set the tooltip with more details
-        this.tooltip = `${heading.text}\nCell: ${cellIndex}\nLevel: ${heading.level}\nChild cells: ${childCellRange.start}-${childCellRange.end - 1}`;
+        this.showCellIndices = config.get<boolean>('showCellIndices', false);
+        this.gitHeatMaxCount = config.get<number>('gitHeatMaxCount', DEFAULT_GIT_HEAT_MAX_COUNT);
+        this.gitHeatColor = config.get<string>('gitHeatColor', DEFAULT_GIT_HEAT_COLOR);
         
         // Set context value for context menu items
         this.contextValue = 'outlineItem';
@@ -53,6 +61,8 @@ export class OutlineItem extends vscode.TreeItem {
         // Set icon based on heading level and keep a base copy
         this.baseIcon = new vscode.ThemeIcon(this.getIconForLevel(heading.level));
         this.iconPath = this.baseIcon;
+
+        this.applyPresentation();
         
         // Set command to execute when clicked (navigate to cell)
         this.command = {
@@ -68,18 +78,27 @@ export class OutlineItem extends vscode.TreeItem {
      */
     public setInView(inView: boolean): void {
         this.inView = inView;
-        // Use a distinct, high-contrast icon and label when the section is in view,
-        // fall back to the heading-level icon otherwise.
-        if (inView) {
-            this.iconPath = new vscode.ThemeIcon(
-                'eye',
-                new vscode.ThemeColor('charts.yellow')
-            );
-            this.label = `👁 ${this.baseLabel}`;
-        } else {
-            this.iconPath = this.baseIcon;
-            this.label = this.baseLabel;
+        this.applyPresentation();
+    }
+
+    /**
+     * Apply git-vs-HEAD heat for dirty cells under this heading.
+     * Count 0 clears heat and restores the level icon (unless in-view eye).
+     */
+    public setGitHeat(count: number, maxCount?: number, color?: string): void {
+        this.gitHeatCount = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+        if (typeof maxCount === 'number' && Number.isFinite(maxCount) && maxCount > 0) {
+            this.gitHeatMaxCount = maxCount;
         }
+        if (typeof color === 'string' && color.trim().length > 0) {
+            this.gitHeatColor = color;
+        }
+        this.applyPresentation();
+    }
+
+    /** Current git heat dirty-cell count under this heading. */
+    public getGitHeatCount(): number {
+        return this.gitHeatCount;
     }
 
     /**
@@ -87,6 +106,46 @@ export class OutlineItem extends vscode.TreeItem {
      */
     public isInView(): boolean {
         return this.inView;
+    }
+
+    private applyPresentation(): void {
+        this.label = this.inView ? `👁 ${this.baseLabel}` : this.baseLabel;
+
+        const descriptionParts: string[] = [];
+        if (this.showCellIndices) {
+            descriptionParts.push(`Cell ${this.cellIndex}`);
+        }
+        if (this.gitHeatCount > 0) {
+            descriptionParts.push(`Δ${this.gitHeatCount}`);
+        }
+        this.description = descriptionParts.length > 0 ? descriptionParts.join(' · ') : undefined;
+
+        const tooltipParts = [
+            this.heading.text,
+            `Cell: ${this.cellIndex}`,
+            `Level: ${this.heading.level}`,
+            `Child cells: ${this.childCellRange.start}-${this.childCellRange.end - 1}`
+        ];
+        if (this.gitHeatCount > 0) {
+            tooltipParts.push(`Git changes under heading: ${this.gitHeatCount}`);
+        }
+        this.tooltip = tooltipParts.join('\n');
+
+        const intensity = heatIntensity(this.gitHeatCount, this.gitHeatMaxCount);
+        const heatSvg = buildHeatIconSvg(intensity, this.gitHeatColor);
+        if (heatSvg) {
+            // Heat SVG wins over level / eye ThemeIcon so heat remains visible while in-view.
+            this.iconPath = vscode.Uri.parse(
+                `data:image/svg+xml;charset=utf-8,${encodeURIComponent(heatSvg)}`
+            );
+        } else if (this.inView) {
+            this.iconPath = new vscode.ThemeIcon(
+                'eye',
+                new vscode.ThemeColor('charts.yellow')
+            );
+        } else {
+            this.iconPath = this.baseIcon;
+        }
     }
     
     /**
