@@ -4,6 +4,7 @@ import { NotebookOutlineTreeDataProvider } from './NotebookOutlineTreeDataProvid
 import { OutlineItem, NotebookTreeItem } from './models';
 import { UpdateCoordinator } from './UpdateCoordinator';
 import { OutlineSelectionSync } from './OutlineSelectionSync';
+import { showCustomOutlineSettingsPanel } from './outlineSettingsPanel';
 import { getSelectionDetector, getSyncManager } from '../outlineSync/startup';
 import { log } from '../util/logging';
 
@@ -314,6 +315,13 @@ export function registerCustomOutline(context: vscode.ExtensionContext): void {
             if (hadFilter) {
                 log('Custom outline filter cleared');
             }
+        })
+    );
+
+    // Command: open live settings webview for custom outline
+    context.subscriptions.push(
+        vscode.commands.registerCommand('jupyter-cell-tags.customOutline.openSettings', () => {
+            showCustomOutlineSettingsPanel(context);
         })
     );
 

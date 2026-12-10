@@ -47,6 +47,12 @@ suite('Custom outline commands', () => {
 		await vscode.commands.executeCommand('jupyter-cell-tags.customOutline.clearFilter');
 	});
 
+	test('customOutline.openSettings opens without throwing', async () => {
+		await vscode.commands.executeCommand('jupyter-cell-tags.customOutline.openSettings');
+		// Close any webview editors the command opened so teardown stays clean.
+		await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+	});
+
 	test('customOutline.filter accepts stubbed input', async () => {
 		stubs.stubInputBox('Heading');
 		await vscode.commands.executeCommand('jupyter-cell-tags.customOutline.filter');
