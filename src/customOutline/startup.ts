@@ -18,6 +18,7 @@ export function registerCustomOutline(context: vscode.ExtensionContext): void {
 
     const headingParser = new HeadingParser();
     const provider = new NotebookOutlineTreeDataProvider(headingParser, context);
+    context.subscriptions.push({ dispose: () => provider.dispose() });
 
     const treeView = vscode.window.createTreeView<NotebookTreeItem>('custom-notebook-outline', {
         treeDataProvider: provider,

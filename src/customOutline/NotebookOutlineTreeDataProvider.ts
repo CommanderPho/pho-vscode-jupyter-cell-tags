@@ -4,6 +4,14 @@ import { INotebookOutlineTreeDataProvider } from './INotebookOutlineTreeDataProv
 import { IHeadingParser } from './IHeadingParser';
 import { log } from '../util/logging';
 import { getExecutedCellsForCurrentSessionWithStatus } from '../cellExecution/cellExecutionTracking';
+import { diffNotebookVsCommit } from '../gitDiff/gitDiffProvider';
+import {
+    DEFAULT_GIT_HEAT_COLOR,
+    DEFAULT_GIT_HEAT_MAX_COUNT,
+    GIT_HEAT_DEBOUNCE_MS,
+    countDirtyInRange,
+    unionDirtyIndices
+} from './outlineGitHeat';
 
 /**
  * TreeDataProvider implementation for the custom notebook outline view
@@ -23,6 +31,16 @@ export class NotebookOutlineTreeDataProvider implements INotebookOutlineTreeData
     private executedCellIndices: Set<number> = new Set();
     private showExecutedCells: boolean = false;
     private executedCellColor: string = '#FFFF0033';
+    private showGitHeat: boolean = true;
+    private gitHeatMaxCount: number = DEFAULT_GIT_HEAT_MAX_COUNT;
+    private gitHeatColor: string = DEFAULT_GIT_HEAT_COLOR;
+
+    /** Last successful dirty-cell set per notebook URI (survives heading rebuild flash). */
+    private dirtyCacheByNotebook = new Map<string, Set<number>>();
+    private activeNotebookKey: string | undefined;
+    private dirtyCellIndices: Set<number> = new Set();
+    private gitHeatGeneration = 0;
+    private gitHeatDebounce: ReturnType<typeof setTimeout> | undefined;
 
     constructor(
         private readonly headingParser: IHeadingParser,
@@ -35,6 +53,13 @@ export class NotebookOutlineTreeDataProvider implements INotebookOutlineTreeData
         const config = vscode.workspace.getConfiguration('jupyter-cell-tags.customOutline');
         this.showExecutedCells = config.get<boolean>('showExecutedCells', false);
         this.executedCellColor = config.get<string>('executedCellColor', '#FFFF0033');
+        this.showGitHeat = config.get<boolean>('showGitHeat', true);
+        const maxCount = config.get<number>('gitHeatMaxCount', DEFAULT_GIT_HEAT_MAX_COUNT);
+        this.gitHeatMaxCount =
+            typeof maxCount === 'number' && Number.isFinite(maxCount) && maxCount > 0
+                ? maxCount
+                : DEFAULT_GIT_HEAT_MAX_COUNT;
+        this.gitHeatColor = config.get<string>('gitHeatColor', DEFAULT_GIT_HEAT_COLOR) || DEFAULT_GIT_HEAT_COLOR;
     }
 
     /** Refresh the outline view for the provided or active notebook */
@@ -45,6 +70,7 @@ export class NotebookOutlineTreeDataProvider implements INotebookOutlineTreeData
         const targetNotebook = notebook ?? editor?.notebook;
 
         if (!targetNotebook) {
+            this.cancelGitHeatRefresh();
             this.structure = {
                 items: [],
                 cellToItems: new Map(),
@@ -54,9 +80,14 @@ export class NotebookOutlineTreeDataProvider implements INotebookOutlineTreeData
             this.childrenMap.clear();
             this.visibleItems.clear();
             this.executedCellIndices.clear();
+            this.dirtyCellIndices = new Set();
+            this.activeNotebookKey = undefined;
             this._onDidChangeTreeData.fire();
             return;
         }
+
+        const notebookKey = targetNotebook.uri.toString();
+        this.activeNotebookKey = notebookKey;
 
         try {
             const items = this.headingParser.extractNotebookHeadings(targetNotebook);
@@ -80,6 +111,17 @@ export class NotebookOutlineTreeDataProvider implements INotebookOutlineTreeData
             } else {
                 this.executedCellIndices.clear();
             }
+
+            // Apply last-known heat immediately so rebuilds do not flash cold
+            if (this.showGitHeat) {
+                this.dirtyCellIndices = this.dirtyCacheByNotebook.get(notebookKey) ?? new Set();
+                this.applyGitHeatToItems();
+                this.scheduleGitHeatRefresh(targetNotebook);
+            } else {
+                this.cancelGitHeatRefresh();
+                this.dirtyCellIndices = new Set();
+                this.applyGitHeatToItems();
+            }
         } catch (error) {
             log(`Failed to refresh notebook outline: ${error}`);
             this.structure = {
@@ -91,9 +133,91 @@ export class NotebookOutlineTreeDataProvider implements INotebookOutlineTreeData
             this.childrenMap.clear();
             this.visibleItems.clear();
             this.executedCellIndices.clear();
+            this.dirtyCellIndices = new Set();
         }
 
         this._onDidChangeTreeData.fire();
+    }
+
+    dispose(): void {
+        this.cancelGitHeatRefresh();
+        this._onDidChangeTreeData.dispose();
+    }
+
+    private cancelGitHeatRefresh(): void {
+        if (this.gitHeatDebounce) {
+            clearTimeout(this.gitHeatDebounce);
+            this.gitHeatDebounce = undefined;
+        }
+        this.gitHeatGeneration++;
+    }
+
+    private scheduleGitHeatRefresh(notebook: vscode.NotebookDocument): void {
+        if (this.gitHeatDebounce) {
+            clearTimeout(this.gitHeatDebounce);
+        }
+        const generation = ++this.gitHeatGeneration;
+        const notebookKey = notebook.uri.toString();
+        this.gitHeatDebounce = setTimeout(() => {
+            this.gitHeatDebounce = undefined;
+            void this.refreshGitHeat(notebook, notebookKey, generation);
+        }, GIT_HEAT_DEBOUNCE_MS);
+    }
+
+    private async refreshGitHeat(
+        notebook: vscode.NotebookDocument,
+        notebookKey: string,
+        generation: number
+    ): Promise<void> {
+        if (!this.showGitHeat) {
+            return;
+        }
+
+        try {
+            const outcome = await diffNotebookVsCommit(notebook, 'HEAD', 'HEAD');
+            if (generation !== this.gitHeatGeneration || this.activeNotebookKey !== notebookKey) {
+                return; // Stale refresh
+            }
+
+            if (!outcome.ok) {
+                this.dirtyCellIndices = new Set();
+                this.dirtyCacheByNotebook.delete(notebookKey);
+                this.applyGitHeatToItems();
+                this._onDidChangeTreeData.fire();
+                log(`[CustomOutline] Git heat unavailable: ${outcome.message}`);
+                return;
+            }
+
+            const dirty = unionDirtyIndices(outcome.diff.modified, outcome.diff.added);
+            this.dirtyCellIndices = dirty;
+            this.dirtyCacheByNotebook.set(notebookKey, dirty);
+            this.applyGitHeatToItems();
+            this._onDidChangeTreeData.fire();
+            log(
+                `[CustomOutline] Git heat vs HEAD: ${outcome.diff.modified.size} modified, ${outcome.diff.added.size} added`
+            );
+        } catch (error) {
+            if (generation !== this.gitHeatGeneration || this.activeNotebookKey !== notebookKey) {
+                return;
+            }
+            log(`[CustomOutline] Git heat refresh failed: ${error}`);
+            this.dirtyCellIndices = new Set();
+            this.dirtyCacheByNotebook.delete(notebookKey);
+            this.applyGitHeatToItems();
+            this._onDidChangeTreeData.fire();
+        }
+    }
+
+    private applyGitHeatToItems(): void {
+        const items = this.structure?.items ?? [];
+        for (const item of items) {
+            if (!this.showGitHeat || this.dirtyCellIndices.size === 0) {
+                item.setGitHeat(0, this.gitHeatMaxCount, this.gitHeatColor);
+                continue;
+            }
+            const count = countDirtyInRange(item.childCellRange, this.dirtyCellIndices);
+            item.setGitHeat(count, this.gitHeatMaxCount, this.gitHeatColor);
+        }
     }
 
     private loadExecutedCells(notebook: vscode.NotebookDocument): void {
