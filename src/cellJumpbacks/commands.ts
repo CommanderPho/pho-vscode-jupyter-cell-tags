@@ -32,6 +32,11 @@ function resolveActiveTextEditor(arg?: vscode.NotebookCell | vscode.Uri): vscode
 }
 
 
+async function refreshJumpbacksView(): Promise<void> {
+    await vscode.commands.executeCommand('jupyter-cell-tags.refreshJumpbacks');
+}
+
+
 async function addNotebookJumpback(notebook: vscode.NotebookDocument, cellIndex: number): Promise<void> {
     const ds = JumpbackDataSource.loadFromNotebook(notebook);
     if (!ds.addNotebookJumpback(cellIndex)) {
@@ -40,9 +45,10 @@ async function addNotebookJumpback(notebook: vscode.NotebookDocument, cellIndex:
     }
     try {
         await ds.persist();
+        await refreshJumpbacksView();
         vscode.window.showInformationMessage(`Jumpback added for cell ${cellIndex}.`);
     } catch (error) {
-        const errorMsg = `Failed to update notebook metadata: ${error}`;
+        const errorMsg = `Failed to save jumpback: ${error}`;
         vscode.window.showErrorMessage(errorMsg);
         console.error(errorMsg, error);
     }
@@ -58,6 +64,7 @@ async function addTextJumpback(editor: vscode.TextEditor): Promise<void> {
     }
     try {
         await ds.persist();
+        await refreshJumpbacksView();
         const fileName = editor.document.uri.path.split('/').pop() ?? 'file';
         vscode.window.showInformationMessage(`Jumpback added at ${fileName}:${position.line + 1}.`);
     } catch (error) {
@@ -76,10 +83,11 @@ async function removeNotebookJumpback(notebook: vscode.NotebookDocument, cellInd
     }
     try {
         await ds.persist();
+        await refreshJumpbacksView();
         vscode.window.showInformationMessage(`Removed jumpback for cell ${cellIndex}.`);
         vscode.commands.executeCommand('setContext', 'jupyter-cell-tags.hasJumpback', false);
     } catch (error) {
-        const errorMsg = `Failed to update notebook metadata: ${error}`;
+        const errorMsg = `Failed to save jumpback: ${error}`;
         vscode.window.showErrorMessage(errorMsg);
         console.error(errorMsg, error);
     }
@@ -96,6 +104,7 @@ async function removeTextJumpback(editor: vscode.TextEditor): Promise<void> {
     }
     try {
         await ds.persist();
+        await refreshJumpbacksView();
         vscode.window.showInformationMessage(`Removed jumpback at line ${line + 1}.`);
         vscode.commands.executeCommand('setContext', 'jupyter-cell-tags.hasJumpback', false);
     } catch (error) {

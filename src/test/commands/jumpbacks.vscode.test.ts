@@ -27,13 +27,19 @@ suite('Jumpback commands', () => {
 		await closeEditors();
 	});
 
-	test('addJumpback and removeJumpback persist notebook metadata', async () => {
+	test('addJumpback and removeJumpback persist in workspace state without dirtying the notebook', async () => {
 		selectCells(editor, Fixture.defineX);
+		const wasDirtyBeforeAdd = editor.notebook.isDirty;
 		await vscode.commands.executeCommand('jupyter-cell-tags.addJumpback', cellAt(editor, Fixture.defineX));
 		await waitFor(() =>
 			JumpbackDataSource.loadFromNotebook(editor.notebook)
 				.getList()
 				.some((entry) => isNotebookJumpback(entry) && entry.cellIndex === Fixture.defineX)
+		);
+		assert.strictEqual(
+			editor.notebook.isDirty,
+			wasDirtyBeforeAdd,
+			'Adding a jumpback must not dirty the notebook (workspace state only)'
 		);
 
 		await vscode.commands.executeCommand('jupyter-cell-tags.removeJumpback', cellAt(editor, Fixture.defineX));

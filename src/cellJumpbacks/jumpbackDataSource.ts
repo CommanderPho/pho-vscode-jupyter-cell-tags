@@ -1,5 +1,4 @@
 import * as vscode from 'vscode';
-import { updateNotebookMetadata } from '../util/notebookMetadata';
 
 /**
  * Workspace-state key prefix for jumpbacks attached to plain text documents.
@@ -8,11 +7,17 @@ import { updateNotebookMetadata } from '../util/notebookMetadata';
 const TEXT_JUMPBACKS_STATE_PREFIX = 'jupyter-cell-tags.jumpbacks.text:';
 
 /**
+ * Workspace-state key prefix for jumpbacks attached to notebook documents.
+ * The full key appends the notebook URI, so each notebook has its own slot.
+ */
+const NOTEBOOK_JUMPBACKS_STATE_PREFIX = 'jupyter-cell-tags.jumpbacks.notebook:';
+
+/**
  * Notebook variant: identifies a cell by its index in a notebook.
  *
- * The `kind` property is optional so existing notebook metadata that
- * predates the discriminated union (i.e. plain `{ cellIndex, addedAt }`
- * objects) continues to load without migration.
+ * The `kind` property is optional so existing entries that predate the
+ * discriminated union (i.e. plain `{ cellIndex, addedAt }` objects)
+ * continue to load without migration.
  */
 export interface NotebookJumpbackEntry {
     kind?: 'notebookCell';
@@ -53,9 +58,9 @@ export function isNotebookJumpback(entry: JumpbackEntry): entry is NotebookJumpb
 let extensionContext: vscode.ExtensionContext | undefined;
 
 /**
- * Wires the extension context used to persist text-document jumpbacks in
- * workspace state. Must be called once during extension activation; calls
- * before this is set will fall back to in-memory only behavior.
+ * Wires the extension context used to persist jumpbacks in workspace state.
+ * Must be called once during extension activation; calls before this is set
+ * will fall back to in-memory only behavior.
  */
 export function setJumpbackExtensionContext(context: vscode.ExtensionContext | undefined): void {
     extensionContext = context;
@@ -63,6 +68,10 @@ export function setJumpbackExtensionContext(context: vscode.ExtensionContext | u
 
 function getStorageKeyForTextDoc(document: vscode.TextDocument): string {
     return `${TEXT_JUMPBACKS_STATE_PREFIX}${document.uri.toString()}`;
+}
+
+function getStorageKeyForNotebook(notebook: vscode.NotebookDocument): string {
+    return `${NOTEBOOK_JUMPBACKS_STATE_PREFIX}${notebook.uri.toString()}`;
 }
 
 type JumpbackTarget =
@@ -73,22 +82,38 @@ type JumpbackTarget =
  * JumpbackDataSource provides a uniform read/write API across notebooks
  * and plain text documents.
  *
- * Notebook entries persist in notebook metadata under `jumpbackList`.
- * Text-document entries persist in `ExtensionContext.workspaceState`,
- * keyed by the document URI.
+ * Both notebook and text-document entries persist in
+ * `ExtensionContext.workspaceState`, keyed by the document URI.
+ * Legacy notebook `metadata.jumpbackList` is read once as a soft migrate
+ * into workspace state and is never written back.
  */
 export class JumpbackDataSource {
     private constructor(private jumpbacks: JumpbackEntry[], private readonly target: JumpbackTarget) {}
 
 
     /**
-     * Loads the jumpback list from the provided notebook document.
-     * If no jumpback list exists, an empty list is used.
+     * Loads the jumpback list for the provided notebook from workspace state.
+     * If the workspace slot is empty and legacy `metadata.jumpbackList` has
+     * entries, those are soft-migrated into workspace state (without writing
+     * notebook metadata).
      */
     public static loadFromNotebook(notebook: vscode.NotebookDocument): JumpbackDataSource {
+        const key = getStorageKeyForNotebook(notebook);
+        if (extensionContext) {
+            const stored = extensionContext.workspaceState.get<JumpbackEntry[]>(key, []);
+            if (stored.length > 0) {
+                return new JumpbackDataSource(stored.slice(), { kind: 'notebook', notebook });
+            }
+        }
+
         const metadata = (notebook.metadata || {}) as { jumpbackList?: JumpbackEntry[] };
-        const list = (metadata.jumpbackList || []).slice();
-        return new JumpbackDataSource(list, { kind: 'notebook', notebook });
+        const legacy = (metadata.jumpbackList || []).slice();
+        if (legacy.length > 0 && extensionContext) {
+            // Soft migrate: copy into workspace state; do not strip notebook metadata
+            // (that would dirty the .ipynb).
+            void extensionContext.workspaceState.update(key, legacy);
+        }
+        return new JumpbackDataSource(legacy, { kind: 'notebook', notebook });
     }
 
 
@@ -132,18 +157,16 @@ export class JumpbackDataSource {
 
 
     /**
-     * Persists the current jumpback list back to whichever source it was
-     * loaded from.
+     * Persists the current jumpback list back to workspace state for
+     * whichever document it was loaded from.
      */
     public async persist(): Promise<void> {
-        if (this.target.kind === 'notebook') {
-            await updateNotebookMetadata(this.target.notebook, ['jumpbackList'], this.jumpbacks);
-            return;
-        }
         if (!extensionContext) {
             return;
         }
-        const key = getStorageKeyForTextDoc(this.target.document);
+        const key = this.target.kind === 'notebook'
+            ? getStorageKeyForNotebook(this.target.notebook)
+            : getStorageKeyForTextDoc(this.target.document);
         if (this.jumpbacks.length === 0) {
             await extensionContext.workspaceState.update(key, undefined);
         } else {

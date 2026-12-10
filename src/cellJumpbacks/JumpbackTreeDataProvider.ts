@@ -93,16 +93,8 @@ export function register(context: vscode.ExtensionContext) {
 
     context.subscriptions.push(vscode.window.onDidChangeActiveNotebookEditor(() => doUpdateJumpbackView()));
     context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(() => doUpdateJumpbackView()));
-    context.subscriptions.push(vscode.workspace.onDidChangeNotebookDocument((e) => {
-        // Only notebook-level metadata changes can affect the jumpback list
-        if (e.metadata === undefined) {
-            return;
-        }
-        const active = vscode.window.activeNotebookEditor;
-        if (active && e.notebook.uri.toString() === active.notebook.uri.toString()) {
-            updateJumpbackView();
-        }
-    }));
+    // Jumpbacks live in workspace state (not notebook metadata), so the tree
+    // refreshes on editor switches and via jupyter-cell-tags.refreshJumpbacks.
 
     updateJumpbackView();
 
