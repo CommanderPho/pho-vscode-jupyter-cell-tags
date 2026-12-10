@@ -205,7 +205,26 @@ export class ExecutedCellLineItem extends vscode.TreeItem {
     }
 }
 
-export type NotebookTreeItem = OutlineItem | ExecutedCellLineItem;
+/**
+ * Always-visible outline action row. Cursor's Agents / secondary-sidebar tab
+ * chrome often hides extension view/title icons, so settings lives in-tree.
+ */
+export class OutlineSettingsItem extends vscode.TreeItem {
+    constructor() {
+        super('Outline settings…', vscode.TreeItemCollapsibleState.None);
+        this.id = 'outline:__settings__';
+        this.description = 'Git heat, indices, markers';
+        this.tooltip = 'Open Custom NB Outline settings';
+        this.contextValue = 'outlineSettingsItem';
+        this.iconPath = new vscode.ThemeIcon('gear');
+        this.command = {
+            command: 'jupyter-cell-tags.customOutline.openSettings',
+            title: '★ Notebook Outline: Settings'
+        };
+    }
+}
+
+export type NotebookTreeItem = OutlineItem | ExecutedCellLineItem | OutlineSettingsItem;
 
 /**
  * Represents the current selection state in the outline view

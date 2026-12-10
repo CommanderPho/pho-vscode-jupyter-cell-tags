@@ -1,5 +1,11 @@
 import * as vscode from 'vscode';
-import { NotebookTreeItem, OutlineItem, ExecutedCellLineItem, OutlineStructure } from './models';
+import {
+    NotebookTreeItem,
+    OutlineItem,
+    ExecutedCellLineItem,
+    OutlineSettingsItem,
+    OutlineStructure
+} from './models';
 import { INotebookOutlineTreeDataProvider } from './INotebookOutlineTreeDataProvider';
 import { IHeadingParser } from './IHeadingParser';
 import { log } from '../util/logging';
@@ -41,6 +47,7 @@ export class NotebookOutlineTreeDataProvider implements INotebookOutlineTreeData
     private dirtyCellIndices: Set<number> = new Set();
     private gitHeatGeneration = 0;
     private gitHeatDebounce: ReturnType<typeof setTimeout> | undefined;
+    private readonly settingsItem = new OutlineSettingsItem();
 
     constructor(
         private readonly headingParser: IHeadingParser,
@@ -271,17 +278,25 @@ export class NotebookOutlineTreeDataProvider implements INotebookOutlineTreeData
     }
 
     getChildren(element?: NotebookTreeItem): vscode.ProviderResult<NotebookTreeItem[]> {
+        // Settings / executed markers are leaves
+        if (element instanceof OutlineSettingsItem || element instanceof ExecutedCellLineItem) {
+            return [];
+        }
+
         const items = this.structure?.items ?? [];
         if (!items.length) {
-            return [];
+            return element ? [] : [this.settingsItem];
         }
 
         // When filtering, show a flat list of matching OutlineItem items (no indicators)
         if (this.filterText && !element) {
             const filterLower = this.filterText.toLowerCase();
-            return items.filter(item => 
-                item.heading.text.toLowerCase().includes(filterLower)
-            );
+            return [
+                this.settingsItem,
+                ...items.filter(item =>
+                    item.heading.text.toLowerCase().includes(filterLower)
+                )
+            ];
         }
 
         // If filtering is active and we're asked for children, return empty
@@ -289,15 +304,10 @@ export class NotebookOutlineTreeDataProvider implements INotebookOutlineTreeData
             return [];
         }
 
-        // ExecutedCellLineItem is a leaf
-        if (element instanceof ExecutedCellLineItem) {
-            return [];
-        }
-
         if (!element) {
-            // Root-level items: headings without parents
+            // Root-level items: settings affordance + headings without parents
             const roots = items.filter(item => !this.parentMap.get(item));
-            return roots;
+            return [this.settingsItem, ...roots];
         }
 
         // element is an OutlineItem: return child headings, optionally interleaved with executed cell indicators

@@ -1266,6 +1266,11 @@
 					"command": "jupyter-cell-tags.customOutline.clearFilter",
 					"when": "view == custom-notebook-outline",
 					"group": "navigation"
+				},
+				{
+					"command": "jupyter-cell-tags.customOutline.openSettings",
+					"when": "view == custom-notebook-outline",
+					"group": "navigation"
 				}
 			],
 			"notebook/toolbar": [

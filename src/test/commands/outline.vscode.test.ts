@@ -4,7 +4,7 @@ import {
 	OutlineSelectionSync,
 	notebookRangesFromOutlineSelection
 } from '../../customOutline/OutlineSelectionSync';
-import { OutlineItem, ExecutedCellLineItem, NotebookTreeItem } from '../../customOutline/models';
+import { OutlineItem, ExecutedCellLineItem, OutlineSettingsItem, NotebookTreeItem } from '../../customOutline/models';
 import {
 	Fixture,
 	activateExtension,
@@ -84,6 +84,12 @@ suite('Custom outline commands', () => {
 		const executed = new ExecutedCellLineItem(Fixture.taggedA, '#00ff00');
 		assert.strictEqual(heading.command, undefined);
 		assert.strictEqual(executed.command, undefined);
+	});
+
+	test('outline settings row keeps a command so it works without view/title icons', () => {
+		const settings = new OutlineSettingsItem();
+		assert.ok(settings.command);
+		assert.strictEqual(settings.command?.command, 'jupyter-cell-tags.customOutline.openSettings');
 	});
 
 	test('notebookRangesFromOutlineSelection maps headings and executed cells, deduping', () => {
