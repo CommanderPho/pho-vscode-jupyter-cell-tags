@@ -252,6 +252,23 @@
 						"default": "#FFFF0033",
 						"description": "Color for the executed cell indicator lines in the custom notebook outline."
 					},
+					"jupyter-cell-tags.customOutline.showGitHeat": {
+						"type": "boolean",
+						"default": true,
+						"description": "Color custom outline headings by how many cells under them differ from git HEAD (modified or added). Requires a file-scheme notebook in a git repository."
+					},
+					"jupyter-cell-tags.customOutline.gitHeatMaxCount": {
+						"type": "number",
+						"default": 8,
+						"minimum": 1,
+						"description": "Dirty-cell count under a heading that maps to full outline heat intensity."
+					},
+					"jupyter-cell-tags.customOutline.gitHeatColor": {
+						"type": "string",
+						"format": "color-hex",
+						"default": "#e74c3c",
+						"description": "Peak color for custom outline git-heat icons."
+					},
 					"jupyter-cell-tags.customOutline.headingIcons": {
 						"type": "array",
 						"description": "Codicon icon ids to use for heading levels 1-6 in the custom outline view",
