@@ -539,6 +539,36 @@
 				"title": "📑🗹🖍️👶🗷 Select Cells Under Heading"
 			},
 			{
+				"command": "jupyter-cell-tags.expandSelectionToSections",
+				"title": "📑 Expand Selection to Full Sections",
+				"icon": "$(selection)"
+			},
+			{
+				"command": "jupyter-cell-tags.copySection",
+				"title": "📑 Copy Entire Section",
+				"icon": "$(copy)"
+			},
+			{
+				"command": "jupyter-cell-tags.cutSection",
+				"title": "📑 Cut Entire Section",
+				"icon": "$(clippy)"
+			},
+			{
+				"command": "jupyter-cell-tags.duplicateSection",
+				"title": "📑 Duplicate Entire Section",
+				"icon": "$(files)"
+			},
+			{
+				"command": "jupyter-cell-tags.moveSectionUp",
+				"title": "📑 Move Section Up",
+				"icon": "$(arrow-up)"
+			},
+			{
+				"command": "jupyter-cell-tags.moveSectionDown",
+				"title": "📑 Move Section Down",
+				"icon": "$(arrow-down)"
+			},
+			{
 				"command": "jupyter-cell-tags.increaseSelectionHeadingDepth",
 				"title": "📑🗹🡾⤵ Increase Selected Cells Header Depth"
 			},
@@ -1169,9 +1199,34 @@
 					"group": "navigation"
 				},
 				{
+					"command": "jupyter-cell-tags.copySection",
+					"when": "view == custom-notebook-outline && viewItem == outlineItem",
+					"group": "1_modification@1"
+				},
+				{
+					"command": "jupyter-cell-tags.cutSection",
+					"when": "view == custom-notebook-outline && viewItem == outlineItem",
+					"group": "1_modification@2"
+				},
+				{
+					"command": "jupyter-cell-tags.duplicateSection",
+					"when": "view == custom-notebook-outline && viewItem == outlineItem",
+					"group": "1_modification@3"
+				},
+				{
+					"command": "jupyter-cell-tags.moveSectionUp",
+					"when": "view == custom-notebook-outline && viewItem == outlineItem",
+					"group": "2_move@1"
+				},
+				{
+					"command": "jupyter-cell-tags.moveSectionDown",
+					"when": "view == custom-notebook-outline && viewItem == outlineItem",
+					"group": "2_move@2"
+				},
+				{
 					"command": "jupyter-cell-tags.customOutline.deleteCellsUnderHeading",
 					"when": "view == custom-notebook-outline && viewItem == outlineItem",
-					"group": "1_modification"
+					"group": "3_delete"
 				},
 				{
 					"command": "jupyter-cell-tags.customOutline.filter",
@@ -1298,7 +1353,7 @@
 				},
 				{
 					"command": "jupyter-cell-tags.selectCellsUnderHeading",
-					"when": "jupyter-cell-tags.singleCellSelected",
+					"when": "jupyter-cell-tags.singleCellSelected || jupyter-cell-tags.multipleCellsSelected",
 					"group": "jupytercelltags_headings@1"
 				},
 				{
@@ -1352,6 +1407,41 @@
 					"command": "jupyter-cell-tags.dependencyChain.showDependentCells",
 					"when": "config.jupyter-cell-tags.features.dependencyChain && jupyter-cell-tags.singleCellSelected && notebookType == jupyter-notebook && notebookCellType == code",
 					"group": "navigation"
+				},
+				{
+					"command": "jupyter-cell-tags.selectCellsUnderHeading",
+					"when": "jupyter-cell-tags.singleCellSelected || jupyter-cell-tags.multipleCellsSelected",
+					"group": "jupytercelltags_sections@1"
+				},
+				{
+					"command": "jupyter-cell-tags.expandSelectionToSections",
+					"when": "jupyter-cell-tags.multipleCellsSelected",
+					"group": "jupytercelltags_sections@2"
+				},
+				{
+					"command": "jupyter-cell-tags.copySection",
+					"when": "jupyter-cell-tags.singleCellSelected || jupyter-cell-tags.multipleCellsSelected",
+					"group": "jupytercelltags_sections@3"
+				},
+				{
+					"command": "jupyter-cell-tags.cutSection",
+					"when": "jupyter-cell-tags.singleCellSelected || jupyter-cell-tags.multipleCellsSelected",
+					"group": "jupytercelltags_sections@4"
+				},
+				{
+					"command": "jupyter-cell-tags.duplicateSection",
+					"when": "jupyter-cell-tags.singleCellSelected || jupyter-cell-tags.multipleCellsSelected",
+					"group": "jupytercelltags_sections@5"
+				},
+				{
+					"command": "jupyter-cell-tags.moveSectionUp",
+					"when": "jupyter-cell-tags.singleCellSelected || jupyter-cell-tags.multipleCellsSelected",
+					"group": "jupytercelltags_sections@6"
+				},
+				{
+					"command": "jupyter-cell-tags.moveSectionDown",
+					"when": "jupyter-cell-tags.singleCellSelected || jupyter-cell-tags.multipleCellsSelected",
+					"group": "jupytercelltags_sections@7"
 				}
 			],
 			"editor/context": [
@@ -1545,7 +1635,7 @@
 		"package": "npm run compile && vsce package --no-yarn",
 		"pretest": "npm run compile",
 		"test": "node ./out/test/runTest.js",
-		"test:unit": "mocha --ui tdd --timeout 10000 --color \"./out/dependencyChain/buildChain.test.js\" \"./out/dependencyChain/sanitizeUnicode.test.js\" \"./out/outlineSync/test/setup.test.js\" \"./out/notebookFilter/filteredCellSnapshot.test.js\" \"./out/noteAllTags/tagColorCellBorders.test.js\" \"./out/util/featureLifecycle.test.js\" \"./out/cellMemory/format.test.js\"",
+		"test:unit": "mocha --ui tdd --timeout 10000 --color \"./out/dependencyChain/buildChain.test.js\" \"./out/dependencyChain/sanitizeUnicode.test.js\" \"./out/outlineSync/test/setup.test.js\" \"./out/notebookFilter/filteredCellSnapshot.test.js\" \"./out/noteAllTags/tagColorCellBorders.test.js\" \"./out/util/featureLifecycle.test.js\" \"./out/cellMemory/format.test.js\" \"./out/cellHeadings/sectionUtils.test.js\"",
 		"test:gui": "npm run compile && node src/test/gui/runGui.cjs"
 	},
 	"devDependencies": {

@@ -405,3 +405,10 @@ FM-{8D1E8918-3C2A-4770-A56F-DBA9389A9E86}.ico
 .cursor/chats/2026-11-17_02-42-04-0800-jupyter-outline-context-menus.md
 .cursor/chats/2026-11-17_02-42-45-0800-explore-outline-view.md
 .cursor/chats/2026-11-17_02-42-50-0800-explore-existing-context-menus.md
+
+# Change Clusters (local metadata — do not commit)
+.vscode/change-clusters/
+.change-clusters/
+.cursor/chats/
+**/chats/*.md
+

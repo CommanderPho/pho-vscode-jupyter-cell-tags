@@ -33,6 +33,61 @@ suite('Heading commands', () => {
 		assert.ok(editor.selection.end > Fixture.heading);
 	});
 
+	test('selectCellsUnderHeading works when invoked from a child cell inside a section', async () => {
+		selectCells(editor, Fixture.taggedA);
+		await vscode.commands.executeCommand('jupyter-cell-tags.selectCellsUnderHeading');
+		assert.strictEqual(editor.selection.start, Fixture.childHeading);
+		assert.strictEqual(editor.selection.end, editor.notebook.cellCount);
+	});
+
+	test('expandSelectionToSections expands partial selection to full section boundaries', async () => {
+		selectCells(editor, Fixture.taggedB);
+		await vscode.commands.executeCommand('jupyter-cell-tags.expandSelectionToSections');
+		assert.strictEqual(editor.selection.start, Fixture.childHeading);
+		assert.strictEqual(editor.selection.end, editor.notebook.cellCount);
+	});
+
+	test('duplicateSection clones the section right after it and selects the clone', async () => {
+		const beforeCount = editor.notebook.cellCount;
+		selectCells(editor, Fixture.childHeading);
+		const sectionLen = beforeCount - Fixture.childHeading;
+		await vscode.commands.executeCommand('jupyter-cell-tags.duplicateSection');
+		assert.strictEqual(editor.notebook.cellCount, beforeCount + sectionLen);
+		assert.strictEqual(editor.selection.start, beforeCount);
+		assert.strictEqual(editor.selection.end, beforeCount + sectionLen);
+	});
+
+	test('moveSectionUp and moveSectionDown reorder sibling sections and preserve tags', async () => {
+		// Append a sibling H2 section at the end so Child has a sibling to swap with
+		const siblingHeading = new vscode.NotebookCellData(vscode.NotebookCellKind.Markup, '## Sibling', 'markdown');
+		const siblingCode = new vscode.NotebookCellData(vscode.NotebookCellKind.Code, 'sibling_var = 42', 'python');
+		const edit = new vscode.WorkspaceEdit();
+		const insertAt = editor.notebook.cellCount;
+		edit.set(editor.notebook.uri, [vscode.NotebookEdit.insertCells(insertAt, [siblingHeading, siblingCode])]);
+		await vscode.workspace.applyEdit(edit);
+
+		// Move Sibling up before Child
+		selectCells(editor, insertAt);
+		await vscode.commands.executeCommand('jupyter-cell-tags.moveSectionUp');
+		assert.strictEqual(editor.selection.start, Fixture.childHeading);
+		assert.strictEqual(editor.selection.end, Fixture.childHeading + 2);
+		assert.match(cellAt(editor, Fixture.childHeading).document.getText(), /^##\s+Sibling/);
+
+		// Move Sibling back down after Child
+		await vscode.commands.executeCommand('jupyter-cell-tags.moveSectionDown');
+		assert.strictEqual(editor.selection.start, insertAt);
+		assert.strictEqual(editor.selection.end, insertAt + 2);
+		assert.match(cellAt(editor, insertAt).document.getText(), /^##\s+Sibling/);
+		assert.match(cellAt(editor, Fixture.childHeading).document.getText(), /^##\s+Child/);
+	});
+
+	test('copySection selects the full section and does not throw', async () => {
+		selectCells(editor, Fixture.taggedA);
+		await vscode.commands.executeCommand('jupyter-cell-tags.copySection');
+		assert.strictEqual(editor.selection.start, Fixture.childHeading);
+		assert.strictEqual(editor.selection.end, editor.notebook.cellCount);
+	});
+
 	test('increaseSelectionHeadingDepth adds a hash to the heading', async () => {
 		selectCells(editor, Fixture.heading);
 		await vscode.commands.executeCommand('jupyter-cell-tags.increaseSelectionHeadingDepth');

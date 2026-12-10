@@ -1,73 +1,295 @@
 import * as vscode from 'vscode';
+import { getSelectionDetector, getSyncManager } from '../outlineSync/startup';
+import {
+    CellRange,
+    CellSummary,
+    computeMoveSectionDown,
+    computeMoveSectionUp,
+    expandSelectionToSections,
+    getSectionRangeAt,
+    parseCellHeading,
+    resolveContiguousSectionRange,
+} from './sectionUtils';
 
-function isCellHeading(cell: vscode.NotebookCell): boolean {
-    if (cell.kind === vscode.NotebookCellKind.Markup) {
-        const match = cell.document.getText().match(/^(#+)\s+/);
-        if (match) {
-            const headingLevel = match[1].length;
-            // return headingLevel;
-            return (headingLevel > 0);
-        }
-    }
-    return false;
-    // return cell.kind === vscode.NotebookCellKind.Markup && cell.document.getText().startsWith('#');
-}
-
-function getCellsUnderHeading(notebook: vscode.NotebookDocument, startIndex: number, headingLevel: number): vscode.NotebookCell[] {
-    const cells: vscode.NotebookCell[] = [];
-    for (let i = startIndex + 1; i < notebook.cellCount; i++) {
+function notebookToSummaries(notebook: vscode.NotebookDocument): CellSummary[] {
+    const summaries: CellSummary[] = [];
+    for (let i = 0; i < notebook.cellCount; i++) {
         const cell = notebook.cellAt(i);
-        if (!cell) {
-            continue;
-        }
-        if (cell.kind === vscode.NotebookCellKind.Markup) {
-            const match = cell.document.getText().match(/^(#+)\s+/);
-            if (match) {
-                const currentLevel = match[1].length;
-                if (currentLevel <= headingLevel) {
-                    break; // Reached a heading that is same or higher level
-                }
-            }
-        }
-        cells.push(cell);
+        summaries.push({
+            isMarkup: cell.kind === vscode.NotebookCellKind.Markup,
+            text: cell.document.getText(),
+        });
     }
-    return cells;
+    return summaries;
 }
 
-function selectCellsUnderHeading() {
+function toNotebookRanges(ranges: readonly CellRange[]): vscode.NotebookRange[] {
+    return ranges.map(r => new vscode.NotebookRange(r.start, r.end));
+}
+
+function cellToCellData(cell: vscode.NotebookCell): vscode.NotebookCellData {
+    const data = new vscode.NotebookCellData(
+        cell.kind,
+        cell.document.getText(),
+        cell.document.languageId
+    );
+    data.metadata = cell.metadata ? { ...cell.metadata } : undefined;
+    data.outputs = cell.outputs.map(
+        out => new vscode.NotebookCellOutput([...out.items], out.metadata ? { ...out.metadata } : undefined)
+    );
+    data.executionSummary = cell.executionSummary ? { ...cell.executionSummary } : undefined;
+    return data;
+}
+
+function extractOutlineCellIndex(arg: unknown): number | undefined {
+    if (arg && typeof arg === 'object' && 'cellIndex' in arg && typeof (arg as { cellIndex: unknown }).cellIndex === 'number') {
+        return (arg as { cellIndex: number }).cellIndex;
+    }
+    return undefined;
+}
+
+async function applyNotebookSelections(
+    editor: vscode.NotebookEditor,
+    ranges: vscode.NotebookRange[],
+    reveal = false
+): Promise<void> {
+    const selectionDetector = getSelectionDetector();
+    if (selectionDetector) {
+        selectionDetector.triggerSelectionChange(editor, ranges);
+    } else {
+        editor.selections = ranges;
+    }
+
+    if (reveal && ranges.length > 0) {
+        await editor.revealRange(ranges[0], vscode.NotebookEditorRevealType.InCenterIfOutsideViewport);
+    }
+
+    const outlineSyncManager = getSyncManager();
+    if (outlineSyncManager) {
+        await outlineSyncManager.syncOutline(editor);
+    }
+}
+
+function resolveExpandedRanges(editor: vscode.NotebookEditor, arg?: unknown): CellRange[] | undefined {
+    const summaries = notebookToSummaries(editor.notebook);
+    const outlineIndex = extractOutlineCellIndex(arg);
+    if (outlineIndex !== undefined) {
+        const range = getSectionRangeAt(summaries, outlineIndex);
+        return range ? [range] : undefined;
+    }
+    if (!editor.selections.length) {
+        return undefined;
+    }
+    const expanded = expandSelectionToSections(
+        summaries,
+        editor.selections.map(s => ({ start: s.start, end: s.end }))
+    );
+    return expanded.length > 0 ? expanded : undefined;
+}
+
+function resolveSingleContiguousSection(editor: vscode.NotebookEditor, arg?: unknown): CellRange | undefined {
+    const summaries = notebookToSummaries(editor.notebook);
+    const outlineIndex = extractOutlineCellIndex(arg);
+    if (outlineIndex !== undefined) {
+        return getSectionRangeAt(summaries, outlineIndex);
+    }
+    if (!editor.selections.length) {
+        vscode.window.showErrorMessage('No cell is selected.');
+        return undefined;
+    }
+    const resolved = resolveContiguousSectionRange(
+        summaries,
+        editor.selections.map(s => ({ start: s.start, end: s.end }))
+    );
+    if (!resolved) {
+        vscode.window.showErrorMessage('No valid cell selection found.');
+        return undefined;
+    }
+    if ('nonContiguous' in resolved) {
+        vscode.window.showWarningMessage('Select a single section or contiguous sections to perform this action.');
+        return undefined;
+    }
+    return resolved.range;
+}
+
+async function selectCellsUnderHeading(arg?: unknown) {
     const notebookEditor = vscode.window.activeNotebookEditor;
     if (!notebookEditor) {
         vscode.window.showErrorMessage('No active notebook editor found.');
         return;
     }
-    const notebook = notebookEditor.notebook;
-    const selection = notebookEditor.selection;
-    if (!selection) {
+    const ranges = resolveExpandedRanges(notebookEditor, arg);
+    if (!ranges || ranges.length === 0) {
         vscode.window.showErrorMessage('No cell is selected.');
         return;
     }
-    const selectedCell = notebook.cellAt(selection.start);
-    if (selectedCell.kind !== vscode.NotebookCellKind.Markup) {
-        vscode.window.showErrorMessage('Selected cell is not a markdown cell.');
+    const nbRanges = toNotebookRanges(ranges);
+    await applyNotebookSelections(notebookEditor, nbRanges, true);
+
+    const totalCells = ranges.reduce((sum, r) => sum + (r.end - r.start), 0);
+    const firstHeading = parseCellHeading(notebookToSummaries(notebookEditor.notebook)[ranges[0].start]);
+    if (firstHeading && ranges.length === 1) {
+        vscode.window.showInformationMessage(`Selected ${totalCells} cell${totalCells === 1 ? '' : 's'} for "${firstHeading.text}".`);
+    } else {
+        vscode.window.showInformationMessage(`Selected ${totalCells} cell${totalCells === 1 ? '' : 's'} across ${ranges.length} section${ranges.length === 1 ? '' : 's'}.`);
+    }
+}
+
+async function expandSelectionToSectionsCommand() {
+    const notebookEditor = vscode.window.activeNotebookEditor;
+    if (!notebookEditor) {
+        vscode.window.showErrorMessage('No active notebook editor found.');
         return;
     }
-    const headingMatch = selectedCell.document.getText().match(/^(#+)\s+(.*)/);
-    if (!headingMatch) {
-        vscode.window.showErrorMessage('Selected markdown cell does not contain a heading.');
+    const ranges = resolveExpandedRanges(notebookEditor);
+    if (!ranges || ranges.length === 0) {
+        vscode.window.showErrorMessage('No cell is selected.');
         return;
     }
-    const headingLevel = headingMatch[1].length;
-    const headingText = headingMatch[1].valueOf();
-    const cellsToSelect = getCellsUnderHeading(notebook, selection.start, headingLevel);
-    if (cellsToSelect.length === 0) {
-        vscode.window.showInformationMessage('No cells to select under the selected heading.');
+    await applyNotebookSelections(notebookEditor, toNotebookRanges(ranges), false);
+}
+
+async function copySection(arg?: unknown) {
+    const notebookEditor = vscode.window.activeNotebookEditor;
+    if (!notebookEditor) {
+        vscode.window.showErrorMessage('No active notebook editor found.');
         return;
     }
-    // Include the heading cell itself plus all cells returned by getCellsUnderHeading.
-    const start = selection.start; // start at the heading cell
-    const end = start + 1 + cellsToSelect.length;  // end is exclusive; +1 accounts for the heading cell
-    notebookEditor.selection = new vscode.NotebookRange(start, end);
-    vscode.window.showInformationMessage(`Selected ${cellsToSelect.length + 1} cells (including the heading) for "${headingText}".`);
+    const ranges = resolveExpandedRanges(notebookEditor, arg);
+    if (!ranges || ranges.length === 0) {
+        vscode.window.showErrorMessage('No cell is selected.');
+        return;
+    }
+
+    const nbRanges = toNotebookRanges(ranges);
+    await vscode.window.showNotebookDocument(notebookEditor.notebook, {
+        viewColumn: notebookEditor.viewColumn,
+        preserveFocus: false,
+    });
+    await applyNotebookSelections(notebookEditor, nbRanges, false);
+    await vscode.commands.executeCommand('notebook.cell.copy');
+
+    const totalCells = ranges.reduce((sum, r) => sum + (r.end - r.start), 0);
+    vscode.window.showInformationMessage(`Copied ${totalCells} cell${totalCells === 1 ? '' : 's'} (entire section${ranges.length === 1 ? '' : 's'}).`);
+}
+
+async function cutSection(arg?: unknown) {
+    const notebookEditor = vscode.window.activeNotebookEditor;
+    if (!notebookEditor) {
+        vscode.window.showErrorMessage('No active notebook editor found.');
+        return;
+    }
+    const ranges = resolveExpandedRanges(notebookEditor, arg);
+    if (!ranges || ranges.length === 0) {
+        vscode.window.showErrorMessage('No cell is selected.');
+        return;
+    }
+
+    const nbRanges = toNotebookRanges(ranges);
+    await vscode.window.showNotebookDocument(notebookEditor.notebook, {
+        viewColumn: notebookEditor.viewColumn,
+        preserveFocus: false,
+    });
+    await applyNotebookSelections(notebookEditor, nbRanges, false);
+    await vscode.commands.executeCommand('notebook.cell.cut');
+}
+
+async function duplicateSection(arg?: unknown) {
+    const notebookEditor = vscode.window.activeNotebookEditor;
+    if (!notebookEditor) {
+        vscode.window.showErrorMessage('No active notebook editor found.');
+        return;
+    }
+    const section = resolveSingleContiguousSection(notebookEditor, arg);
+    if (!section) {
+        return;
+    }
+
+    const clonedCells: vscode.NotebookCellData[] = [];
+    for (let i = section.start; i < section.end; i++) {
+        clonedCells.push(cellToCellData(notebookEditor.notebook.cellAt(i)));
+    }
+
+    const edit = new vscode.WorkspaceEdit();
+    edit.set(notebookEditor.notebook.uri, [vscode.NotebookEdit.insertCells(section.end, clonedCells)]);
+    const applied = await vscode.workspace.applyEdit(edit);
+    if (!applied) {
+        vscode.window.showErrorMessage('Failed to duplicate section.');
+        return;
+    }
+
+    const newRange = new vscode.NotebookRange(section.end, section.end + clonedCells.length);
+    await applyNotebookSelections(notebookEditor, [newRange], true);
+}
+
+async function moveSectionUp(arg?: unknown) {
+    const notebookEditor = vscode.window.activeNotebookEditor;
+    if (!notebookEditor) {
+        vscode.window.showErrorMessage('No active notebook editor found.');
+        return;
+    }
+    const section = resolveSingleContiguousSection(notebookEditor, arg);
+    if (!section) {
+        return;
+    }
+
+    const summaries = notebookToSummaries(notebookEditor.notebook);
+    const plan = computeMoveSectionUp(summaries, section);
+    if ('reason' in plan) {
+        const msg = plan.reason === 'at-parent-top'
+            ? 'Section is already at the top of its parent section.'
+            : 'Section is already at the top of the notebook.';
+        vscode.window.showInformationMessage(msg);
+        return;
+    }
+
+    const reordered = plan.reorderedIndices.map(i => cellToCellData(notebookEditor.notebook.cellAt(i)));
+    const replaceRange = new vscode.NotebookRange(plan.replaceStart, plan.replaceEnd);
+    const edit = new vscode.WorkspaceEdit();
+    edit.set(notebookEditor.notebook.uri, [vscode.NotebookEdit.replaceCells(replaceRange, reordered)]);
+    const applied = await vscode.workspace.applyEdit(edit);
+    if (!applied) {
+        vscode.window.showErrorMessage('Failed to move section up.');
+        return;
+    }
+
+    const newRange = new vscode.NotebookRange(plan.newSelection.start, plan.newSelection.end);
+    await applyNotebookSelections(notebookEditor, [newRange], true);
+}
+
+async function moveSectionDown(arg?: unknown) {
+    const notebookEditor = vscode.window.activeNotebookEditor;
+    if (!notebookEditor) {
+        vscode.window.showErrorMessage('No active notebook editor found.');
+        return;
+    }
+    const section = resolveSingleContiguousSection(notebookEditor, arg);
+    if (!section) {
+        return;
+    }
+
+    const summaries = notebookToSummaries(notebookEditor.notebook);
+    const plan = computeMoveSectionDown(summaries, section);
+    if ('reason' in plan) {
+        const msg = plan.reason === 'at-parent-bottom'
+            ? 'Section is already at the bottom of its parent section.'
+            : 'Section is already at the bottom of the notebook.';
+        vscode.window.showInformationMessage(msg);
+        return;
+    }
+
+    const reordered = plan.reorderedIndices.map(i => cellToCellData(notebookEditor.notebook.cellAt(i)));
+    const replaceRange = new vscode.NotebookRange(plan.replaceStart, plan.replaceEnd);
+    const edit = new vscode.WorkspaceEdit();
+    edit.set(notebookEditor.notebook.uri, [vscode.NotebookEdit.replaceCells(replaceRange, reordered)]);
+    const applied = await vscode.workspace.applyEdit(edit);
+    if (!applied) {
+        vscode.window.showErrorMessage('Failed to move section down.');
+        return;
+    }
+
+    const newRange = new vscode.NotebookRange(plan.newSelection.start, plan.newSelection.end);
+    await applyNotebookSelections(notebookEditor, [newRange], true);
 }
 
 
@@ -86,13 +308,13 @@ async function increaseSelectionDepth() {
     }
 
     let startIndex = selection.start;
-    let endIndex = selection.end;
+    const endIndex = Math.min(notebook.cellCount, Math.max(startIndex + 1, selection.end));
 
     // Find the first markdown heading cell in the selection
     let foundFirstHeadingCell = false;
     let initialHeadingLevel = 0;
 
-    for (let i = startIndex; i <= endIndex; i++) {
+    for (let i = startIndex; i < endIndex; i++) {
         const cell = notebook.cellAt(i);
         if (cell.kind === vscode.NotebookCellKind.Markup) {
             const text = cell.document.getText();
@@ -113,7 +335,7 @@ async function increaseSelectionDepth() {
 
     // Collect all nested markdown heading cells under the first heading
     const cellsToModify: vscode.NotebookCell[] = [];
-    for (let i = startIndex; i <= endIndex; i++) {
+    for (let i = startIndex; i < endIndex; i++) {
         const cell = notebook.cellAt(i);
         if (cell.kind === vscode.NotebookCellKind.Markup) {
             const text = cell.document.getText();
@@ -181,13 +403,13 @@ async function decreaseSelectionDepth() {
     }
 
     let startIndex = selection.start;
-    let endIndex = selection.end;
+    const endIndex = Math.min(notebook.cellCount, Math.max(startIndex + 1, selection.end));
 
     // Find the first markdown heading cell in the selection
     let foundFirstHeadingCell = false;
     let initialHeadingLevel = 0;
 
-    for (let i = startIndex; i <= endIndex; i++) {
+    for (let i = startIndex; i < endIndex; i++) {
         const cell = notebook.cellAt(i);
         if (cell.kind === vscode.NotebookCellKind.Markup) {
             const text = cell.document.getText();
@@ -208,7 +430,7 @@ async function decreaseSelectionDepth() {
 
     // Collect all nested markdown heading cells under the first heading
     const cellsToModify: vscode.NotebookCell[] = [];
-    for (let i = startIndex; i <= endIndex; i++) {
+    for (let i = startIndex; i < endIndex; i++) {
         const cell = notebook.cellAt(i);
         if (cell.kind === vscode.NotebookCellKind.Markup) {
             const text = cell.document.getText();
@@ -325,10 +547,27 @@ export function registerCommands(context: vscode.ExtensionContext) {
 
     const deleteCommand = vscode.commands.registerCommand('jupyter-cell-tags.deleteCellsUnderHeading', deleteCellsUnderHeading);
     const selectCommand = vscode.commands.registerCommand('jupyter-cell-tags.selectCellsUnderHeading', selectCellsUnderHeading);
+    const expandSelectionCommand = vscode.commands.registerCommand('jupyter-cell-tags.expandSelectionToSections', expandSelectionToSectionsCommand);
+    const copySectionCommand = vscode.commands.registerCommand('jupyter-cell-tags.copySection', copySection);
+    const cutSectionCommand = vscode.commands.registerCommand('jupyter-cell-tags.cutSection', cutSection);
+    const duplicateSectionCommand = vscode.commands.registerCommand('jupyter-cell-tags.duplicateSection', duplicateSection);
+    const moveSectionUpCommand = vscode.commands.registerCommand('jupyter-cell-tags.moveSectionUp', moveSectionUp);
+    const moveSectionDownCommand = vscode.commands.registerCommand('jupyter-cell-tags.moveSectionDown', moveSectionDown);
     const increaseSelectionHeadingDepthCommand = vscode.commands.registerCommand('jupyter-cell-tags.increaseSelectionHeadingDepth', increaseSelectionDepth);
     const decreaseSelectionHeadingDepthCommand = vscode.commands.registerCommand('jupyter-cell-tags.decreaseSelectionHeadingDepth', decreaseSelectionDepth);
 
-    context.subscriptions.push(deleteCommand, selectCommand, increaseSelectionHeadingDepthCommand, decreaseSelectionHeadingDepthCommand);
+    context.subscriptions.push(
+        deleteCommand,
+        selectCommand,
+        expandSelectionCommand,
+        copySectionCommand,
+        cutSectionCommand,
+        duplicateSectionCommand,
+        moveSectionUpCommand,
+        moveSectionDownCommand,
+        increaseSelectionHeadingDepthCommand,
+        decreaseSelectionHeadingDepthCommand
+    );
 
     // context.subscriptions.push(
     //     vscode.commands.registerCommand('jupyter-cell-tags.selectCellsUnderHeading', (args) => {
