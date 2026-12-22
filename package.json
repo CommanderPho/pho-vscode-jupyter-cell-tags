@@ -2,7 +2,7 @@
 	"name": "pho-vscode-jupyter-cell-tags",
 	"displayName": "Pho Jupyter Cell Tags",
 	"description": "Extended Jupyter Cell Tags support for VS Code",
-	"version": "0.8.5",
+	"version": "0.8.6",
 	"publisher": "phohale",
 	"preview": true,
 	"icon": "icon.png",
@@ -1706,5 +1706,6 @@
 		"edgedriver@6.3.1": true,
 		"esbuild@0.28.2": true,
 		"geckodriver@6.1.1": true
-	}
+	},
+	"packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
 }
