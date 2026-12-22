@@ -5,9 +5,14 @@ import {
 	notebookRangesFromOutlineSelection
 } from '../../customOutline/OutlineSelectionSync';
 import { OutlineItem, ExecutedCellLineItem, OutlineSettingsItem, NotebookTreeItem } from '../../customOutline/models';
+import { OutlineDragAndDropController } from '../../customOutline/outlineDragDrop';
+import { INotebookOutlineTreeDataProvider } from '../../customOutline/INotebookOutlineTreeDataProvider';
 import {
+	EXISTING_TAG,
 	Fixture,
 	activateExtension,
+	assertCellTags,
+	cellAt,
 	closeEditors,
 	openFixtureNotebook,
 	selectCells,
@@ -15,13 +20,31 @@ import {
 } from '../helpers/notebook';
 import { UiStubs } from '../helpers/uiStubs';
 
-function headingItem(cellIndex: number, text: string, childEnd: number): OutlineItem {
+function headingItem(cellIndex: number, text: string, childEnd: number, level = 1): OutlineItem {
 	return new OutlineItem(
-		{ text, level: 1, lineNumber: 0 },
+		{ text, level, lineNumber: 0 },
 		cellIndex,
-		new vscode.NotebookRange(cellIndex + 1, childEnd),
+		new vscode.NotebookRange(cellIndex, childEnd),
 		vscode.TreeItemCollapsibleState.Collapsed
 	);
+}
+
+function stubOutlineProvider(filter = ''): INotebookOutlineTreeDataProvider {
+	return {
+		getFilter: () => filter,
+		countHeadingsInCell: () => 1,
+		findDeepestHeadingForCell: () => undefined,
+		refresh: () => undefined,
+		getOutlineItems: () => [],
+		getParent: () => undefined,
+		getSelectedItems: () => [],
+		selectItems: () => undefined,
+		updateVisibleItems: () => undefined,
+		setFilter: () => undefined,
+		clearFilter: () => undefined,
+		getTreeItem: (item: NotebookTreeItem) => item,
+		getChildren: () => []
+	} as unknown as INotebookOutlineTreeDataProvider;
 }
 
 suite('Custom outline commands', () => {
@@ -153,5 +176,31 @@ suite('Custom outline commands', () => {
 
 		await sync.syncOutlineToEditor([heading]);
 		assert.deepStrictEqual(selectedStarts(editor), [Fixture.taggedA]);
+	});
+
+	test('outline drop moves a sibling heading with nested cells and preserves tags', async () => {
+		const siblingHeading = new vscode.NotebookCellData(vscode.NotebookCellKind.Markup, '## Sibling', 'markdown');
+		const siblingCode = new vscode.NotebookCellData(vscode.NotebookCellKind.Code, 'sibling_var = 42', 'python');
+		siblingCode.metadata = { metadata: { tags: ['sibling-tag'] } };
+		const insertAt = editor.notebook.cellCount;
+		const edit = new vscode.WorkspaceEdit();
+		edit.set(editor.notebook.uri, [vscode.NotebookEdit.insertCells(insertAt, [siblingHeading, siblingCode])]);
+		await vscode.workspace.applyEdit(edit);
+
+		const child = headingItem(Fixture.childHeading, 'Child', insertAt, 2);
+		const sibling = headingItem(insertAt, 'Sibling', editor.notebook.cellCount, 2);
+		const controller = new OutlineDragAndDropController(stubOutlineProvider());
+		const transfer = new vscode.DataTransfer();
+		const token = new vscode.CancellationTokenSource().token;
+
+		controller.handleDrag([sibling], transfer, token);
+		await controller.handleDrop(child, transfer, token);
+
+		assert.match(cellAt(editor, Fixture.childHeading).document.getText(), /^##\s+Sibling/);
+		assert.match(cellAt(editor, Fixture.childHeading + 1).document.getText(), /sibling_var/);
+		assertCellTags(cellAt(editor, Fixture.childHeading + 1), ['sibling-tag']);
+		assert.match(cellAt(editor, Fixture.childHeading + 2).document.getText(), /^##\s+Child/);
+		assert.match(cellAt(editor, Fixture.childHeading + 3).document.getText(), /tagged-a/);
+		assertCellTags(cellAt(editor, Fixture.childHeading + 3), [EXISTING_TAG]);
 	});
 });

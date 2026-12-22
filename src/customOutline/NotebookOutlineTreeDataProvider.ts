@@ -370,6 +370,28 @@ export class NotebookOutlineTreeDataProvider implements INotebookOutlineTreeData
         return this.structure?.items ?? [];
     }
 
+    getParent(item: OutlineItem): OutlineItem | undefined {
+        return this.parentMap.get(item);
+    }
+
+    findDeepestHeadingForCell(cellIndex: number): OutlineItem | undefined {
+        const items = this.structure?.items ?? [];
+        let best: OutlineItem | undefined;
+        for (const item of items) {
+            const range = item.childCellRange;
+            if (range.start <= cellIndex && cellIndex < range.end) {
+                if (!best || item.heading.level >= best.heading.level) {
+                    best = item;
+                }
+            }
+        }
+        return best;
+    }
+
+    countHeadingsInCell(cellIndex: number): number {
+        return this.structure?.cellToItems.get(cellIndex)?.length ?? 0;
+    }
+
     getSelectedItems(): OutlineItem[] {
         return this.selectedItems;
     }

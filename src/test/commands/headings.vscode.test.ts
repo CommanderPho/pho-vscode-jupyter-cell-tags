@@ -1,8 +1,15 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import {
+	applySectionMovePlan,
+	notebookToSummaries
+} from '../../cellHeadings/commands';
+import { computeMoveSectionTo } from '../../cellHeadings/sectionUtils';
+import {
+	EXISTING_TAG,
 	Fixture,
 	activateExtension,
+	assertCellTags,
 	cellAt,
 	closeEditors,
 	openFixtureNotebook,
@@ -79,6 +86,35 @@ suite('Heading commands', () => {
 		assert.strictEqual(editor.selection.end, insertAt + 2);
 		assert.match(cellAt(editor, insertAt).document.getText(), /^##\s+Sibling/);
 		assert.match(cellAt(editor, Fixture.childHeading).document.getText(), /^##\s+Child/);
+	});
+
+	test('applySectionMovePlan moves a heading with nested cells and preserves tags', async () => {
+		const siblingHeading = new vscode.NotebookCellData(vscode.NotebookCellKind.Markup, '## Sibling', 'markdown');
+		const siblingCode = new vscode.NotebookCellData(vscode.NotebookCellKind.Code, 'sibling_var = 42', 'python');
+		siblingCode.metadata = { metadata: { tags: ['sibling-tag'] } };
+		const insertAt = editor.notebook.cellCount;
+		const edit = new vscode.WorkspaceEdit();
+		edit.set(editor.notebook.uri, [vscode.NotebookEdit.insertCells(insertAt, [siblingHeading, siblingCode])]);
+		await vscode.workspace.applyEdit(edit);
+
+		const childSection = { start: Fixture.childHeading, end: insertAt };
+		const plan = computeMoveSectionTo(
+			notebookToSummaries(editor.notebook),
+			childSection,
+			editor.notebook.cellCount
+		);
+		assert.ok(!('reason' in plan));
+		const applied = await applySectionMovePlan(editor, plan, { reveal: false, syncBuiltInOutline: false });
+		assert.strictEqual(applied, true);
+
+		assert.match(cellAt(editor, Fixture.childHeading).document.getText(), /^##\s+Sibling/);
+		assert.match(cellAt(editor, Fixture.childHeading + 1).document.getText(), /sibling_var/);
+		assertCellTags(cellAt(editor, Fixture.childHeading + 1), ['sibling-tag']);
+		assert.match(cellAt(editor, Fixture.childHeading + 2).document.getText(), /^##\s+Child/);
+		assert.match(cellAt(editor, Fixture.childHeading + 3).document.getText(), /tagged-a/);
+		assertCellTags(cellAt(editor, Fixture.childHeading + 3), [EXISTING_TAG]);
+		assert.strictEqual(editor.selection.start, Fixture.childHeading + 2);
+		assert.strictEqual(editor.selection.end, editor.notebook.cellCount);
 	});
 
 	test('copySection selects the full section and does not throw', async () => {

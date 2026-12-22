@@ -1,8 +1,11 @@
 import * as vscode from 'vscode';
+import { isFilteredNotebook } from '../notebookFilter/filteredNotebookScheme';
 import { getSelectionDetector, getSyncManager } from '../outlineSync/startup';
+import { findNotebookEditor } from '../util/notebookSelection';
 import {
     CellRange,
     CellSummary,
+    SectionMovePlan,
     computeMoveSectionDown,
     computeMoveSectionUp,
     expandSelectionToSections,
@@ -11,7 +14,7 @@ import {
     resolveContiguousSectionRange,
 } from './sectionUtils';
 
-function notebookToSummaries(notebook: vscode.NotebookDocument): CellSummary[] {
+export function notebookToSummaries(notebook: vscode.NotebookDocument): CellSummary[] {
     const summaries: CellSummary[] = [];
     for (let i = 0; i < notebook.cellCount; i++) {
         const cell = notebook.cellAt(i);
@@ -27,7 +30,7 @@ function toNotebookRanges(ranges: readonly CellRange[]): vscode.NotebookRange[] 
     return ranges.map(r => new vscode.NotebookRange(r.start, r.end));
 }
 
-function cellToCellData(cell: vscode.NotebookCell): vscode.NotebookCellData {
+export function cellToCellData(cell: vscode.NotebookCell): vscode.NotebookCellData {
     const data = new vscode.NotebookCellData(
         cell.kind,
         cell.document.getText(),
@@ -41,6 +44,78 @@ function cellToCellData(cell: vscode.NotebookCell): vscode.NotebookCellData {
     return data;
 }
 
+/**
+ * Resolve a writable notebook editor. Outline focus can clear
+ * `activeNotebookEditor`, so fall back to a visible non-filtered editor.
+ */
+export function resolveWritableNotebookEditor(uri?: vscode.Uri): vscode.NotebookEditor | undefined {
+    const preferred = findNotebookEditor(uri);
+    if (preferred && !preferred.notebook.isClosed && !isFilteredNotebook(preferred.notebook)) {
+        return preferred;
+    }
+    if (uri) {
+        return undefined;
+    }
+    return vscode.window.visibleNotebookEditors.find(
+        editor => !editor.notebook.isClosed && !isFilteredNotebook(editor.notebook)
+    );
+}
+
+export interface ApplySectionMoveOptions {
+    /** Reveal the moved section in the notebook. Default true. */
+    reveal?: boolean;
+    /**
+     * Refresh the built-in Outline via focus steal. Default true for
+     * existing Move Up/Down commands; outline drag-and-drop must pass false.
+     */
+    syncBuiltInOutline?: boolean;
+}
+
+/**
+ * Apply a planned section reorder, preserving cell metadata, outputs, and tags.
+ * Returns false when the edit is rejected or the notebook is not writable.
+ */
+export async function applySectionMovePlan(
+    editor: vscode.NotebookEditor,
+    plan: SectionMovePlan,
+    options?: ApplySectionMoveOptions
+): Promise<boolean> {
+    if (!editor || editor.notebook.isClosed || isFilteredNotebook(editor.notebook)) {
+        return false;
+    }
+    if (
+        plan.replaceStart < 0 ||
+        plan.replaceEnd > editor.notebook.cellCount ||
+        plan.replaceEnd < plan.replaceStart ||
+        plan.reorderedIndices.length !== plan.replaceEnd - plan.replaceStart
+    ) {
+        return false;
+    }
+    for (const index of plan.reorderedIndices) {
+        if (index < 0 || index >= editor.notebook.cellCount) {
+            return false;
+        }
+    }
+
+    const reordered = plan.reorderedIndices.map(i => cellToCellData(editor.notebook.cellAt(i)));
+    const replaceRange = new vscode.NotebookRange(plan.replaceStart, plan.replaceEnd);
+    const edit = new vscode.WorkspaceEdit();
+    edit.set(editor.notebook.uri, [vscode.NotebookEdit.replaceCells(replaceRange, reordered)]);
+    const applied = await vscode.workspace.applyEdit(edit);
+    if (!applied) {
+        return false;
+    }
+
+    const newRange = new vscode.NotebookRange(plan.newSelection.start, plan.newSelection.end);
+    await applyNotebookSelections(
+        editor,
+        [newRange],
+        options?.reveal !== false,
+        options?.syncBuiltInOutline !== false
+    );
+    return true;
+}
+
 function extractOutlineCellIndex(arg: unknown): number | undefined {
     if (arg && typeof arg === 'object' && 'cellIndex' in arg && typeof (arg as { cellIndex: unknown }).cellIndex === 'number') {
         return (arg as { cellIndex: number }).cellIndex;
@@ -51,7 +126,8 @@ function extractOutlineCellIndex(arg: unknown): number | undefined {
 async function applyNotebookSelections(
     editor: vscode.NotebookEditor,
     ranges: vscode.NotebookRange[],
-    reveal = false
+    reveal = false,
+    syncBuiltInOutline = true
 ): Promise<void> {
     const selectionDetector = getSelectionDetector();
     if (selectionDetector) {
@@ -64,6 +140,9 @@ async function applyNotebookSelections(
         await editor.revealRange(ranges[0], vscode.NotebookEditorRevealType.InCenterIfOutsideViewport);
     }
 
+    if (!syncBuiltInOutline) {
+        return;
+    }
     const outlineSyncManager = getSyncManager();
     if (outlineSyncManager) {
         await outlineSyncManager.syncOutline(editor);
@@ -223,7 +302,7 @@ async function duplicateSection(arg?: unknown) {
 }
 
 async function moveSectionUp(arg?: unknown) {
-    const notebookEditor = vscode.window.activeNotebookEditor;
+    const notebookEditor = resolveWritableNotebookEditor();
     if (!notebookEditor) {
         vscode.window.showErrorMessage('No active notebook editor found.');
         return;
@@ -243,22 +322,14 @@ async function moveSectionUp(arg?: unknown) {
         return;
     }
 
-    const reordered = plan.reorderedIndices.map(i => cellToCellData(notebookEditor.notebook.cellAt(i)));
-    const replaceRange = new vscode.NotebookRange(plan.replaceStart, plan.replaceEnd);
-    const edit = new vscode.WorkspaceEdit();
-    edit.set(notebookEditor.notebook.uri, [vscode.NotebookEdit.replaceCells(replaceRange, reordered)]);
-    const applied = await vscode.workspace.applyEdit(edit);
+    const applied = await applySectionMovePlan(notebookEditor, plan);
     if (!applied) {
         vscode.window.showErrorMessage('Failed to move section up.');
-        return;
     }
-
-    const newRange = new vscode.NotebookRange(plan.newSelection.start, plan.newSelection.end);
-    await applyNotebookSelections(notebookEditor, [newRange], true);
 }
 
 async function moveSectionDown(arg?: unknown) {
-    const notebookEditor = vscode.window.activeNotebookEditor;
+    const notebookEditor = resolveWritableNotebookEditor();
     if (!notebookEditor) {
         vscode.window.showErrorMessage('No active notebook editor found.');
         return;
@@ -278,18 +349,10 @@ async function moveSectionDown(arg?: unknown) {
         return;
     }
 
-    const reordered = plan.reorderedIndices.map(i => cellToCellData(notebookEditor.notebook.cellAt(i)));
-    const replaceRange = new vscode.NotebookRange(plan.replaceStart, plan.replaceEnd);
-    const edit = new vscode.WorkspaceEdit();
-    edit.set(notebookEditor.notebook.uri, [vscode.NotebookEdit.replaceCells(replaceRange, reordered)]);
-    const applied = await vscode.workspace.applyEdit(edit);
+    const applied = await applySectionMovePlan(notebookEditor, plan);
     if (!applied) {
         vscode.window.showErrorMessage('Failed to move section down.');
-        return;
     }
-
-    const newRange = new vscode.NotebookRange(plan.newSelection.start, plan.newSelection.end);
-    await applyNotebookSelections(notebookEditor, [newRange], true);
 }
 
 

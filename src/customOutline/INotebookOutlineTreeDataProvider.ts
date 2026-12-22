@@ -11,6 +11,15 @@ export interface INotebookOutlineTreeDataProvider extends vscode.TreeDataProvide
     /** Get flat list of outline items for the active notebook */
     getOutlineItems(): OutlineItem[];
 
+    /** Parent heading in the outline tree, if any */
+    getParent(item: OutlineItem): OutlineItem | undefined;
+
+    /** Deepest heading whose section contains `cellIndex` */
+    findDeepestHeadingForCell(cellIndex: number): OutlineItem | undefined;
+
+    /** How many outline headings were parsed from this notebook cell */
+    countHeadingsInCell(cellIndex: number): number;
+
     /** Get currently selected outline items (if tracked) */
     getSelectedItems(): OutlineItem[];
 

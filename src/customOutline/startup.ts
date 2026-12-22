@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { HeadingParser } from './HeadingParser';
 import { NotebookOutlineTreeDataProvider } from './NotebookOutlineTreeDataProvider';
 import { OutlineItem, NotebookTreeItem } from './models';
+import { OutlineDragAndDropController } from './outlineDragDrop';
 import { UpdateCoordinator } from './UpdateCoordinator';
 import { OutlineSelectionSync } from './OutlineSelectionSync';
 import { showCustomOutlineSettingsPanel } from './outlineSettingsPanel';
@@ -21,10 +22,13 @@ export function registerCustomOutline(context: vscode.ExtensionContext): void {
     const provider = new NotebookOutlineTreeDataProvider(headingParser, context);
     context.subscriptions.push({ dispose: () => provider.dispose() });
 
+    const dragAndDropController = new OutlineDragAndDropController(provider);
     const treeView = vscode.window.createTreeView<NotebookTreeItem>('custom-notebook-outline', {
         treeDataProvider: provider,
-        canSelectMany: true
+        canSelectMany: true,
+        dragAndDropController
     });
+    dragAndDropController.setTreeView(treeView);
     context.subscriptions.push(treeView);
 
     const updateCoordinator = new UpdateCoordinator(treeView, provider, debounceMs);
