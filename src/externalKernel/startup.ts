@@ -5,6 +5,7 @@ import { DurableServerManager } from './DurableServerManager';
 import { DurableJupyterServerCollection } from './jupyterServerCollection';
 import { DurableKernelStatusMonitor } from './statusMonitor';
 import { selectDurableNotebookKernel } from './selectDurableKernel';
+import { throwIfCancelled, withDurableKernelProgress } from './durableProgress';
 import { isKernelAccessRevokedError } from './kernelAccess';
 import {
 	makeNotebookKernelRobust,
@@ -222,31 +223,56 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 				return;
 			}
 
+			let startError: unknown;
 			try {
-				await ensureCollection();
+				await withDurableKernelProgress(
+					'Selecting durable kernel…',
+					async (progress, token) => {
+						progress.report({ message: 'Preparing durable Jupyter…' });
+						throwIfCancelled(token);
+						await ensureCollection();
+						throwIfCancelled(token);
+
+						if (!manager.managedServer && manager.getServers().length === 0) {
+							progress.report({ message: 'Starting durable Jupyter server…' });
+							try {
+								await manager.startManaged(token);
+							} catch (err) {
+								if (err instanceof vscode.CancellationError) {
+									throw err;
+								}
+								startError = err;
+							}
+						}
+					}
+				);
 			} catch (err) {
+				if (err instanceof vscode.CancellationError) {
+					return;
+				}
 				vscode.window.showErrorMessage(`Durable kernel select failed: ${err}`);
 				return;
 			}
 
-			if (!manager.managedServer && manager.getServers().length === 0) {
-				try {
-					await manager.startManaged();
-				} catch (err) {
-					if (!(err instanceof vscode.CancellationError)) {
-						const detail = err instanceof Error ? err.message : String(err);
-						const choice = await vscode.window.showWarningMessage(
-							`Could not auto-start durable server: ${detail}. Opening Kernel Picker — use “Durable Jupyter” → Connect, or fix jupyterEnhancements.kernel.pythonPath.`,
-							'Show Log'
-						);
-						if (choice === 'Show Log') {
-							await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.showLog');
-						}
-					}
+			if (startError) {
+				const detail = startError instanceof Error ? startError.message : String(startError);
+				const choice = await vscode.window.showWarningMessage(
+					`Could not auto-start durable server: ${detail}. Opening Kernel Picker — use “Durable Jupyter” → Connect, or fix jupyterEnhancements.kernel.pythonPath.`,
+					'Show Log'
+				);
+				if (choice === 'Show Log') {
+					await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.showLog');
 				}
 			}
 
-			await selectDurableNotebookKernel(editor, manager);
+			try {
+				await selectDurableNotebookKernel(editor, manager);
+			} catch (err) {
+				if (err instanceof vscode.CancellationError) {
+					return;
+				}
+				vscode.window.showErrorMessage(`Durable kernel select failed: ${err}`);
+			}
 		}),
 
 		vscode.commands.registerCommand('jupyter-cell-tags.externalKernel.makeRobust', async () => {
@@ -290,11 +316,17 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 		vscode.commands.registerCommand('jupyter-cell-tags.externalKernel.statusMenu', async () => {
 			const items: (vscode.QuickPickItem & { action: string })[] = [];
 			const editor = vscode.window.activeNotebookEditor;
-			if (
-				editor?.notebook.notebookType === 'jupyter-notebook' &&
-				(await notebookKernelCanBeMadeRobust(editor.notebook.uri, context.extensionPath))
-			) {
-				items.push({ label: '$(shield) Make Kernel Robust', action: 'robust' });
+			if (editor?.notebook.notebookType === 'jupyter-notebook') {
+				const canRobust = await vscode.window.withProgress(
+					{
+						location: vscode.ProgressLocation.Window,
+						title: 'Durable Jupyter',
+					},
+					() => notebookKernelCanBeMadeRobust(editor.notebook.uri, context.extensionPath)
+				);
+				if (canRobust) {
+					items.push({ label: '$(shield) Make Kernel Robust', action: 'robust' });
+				}
 			}
 			items.push(
 				{ label: '$(play) Start Durable Server', action: 'start' },

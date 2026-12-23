@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { DurableServerManager, DurableServerRecord } from './DurableServerManager';
 import { listServerKernelSpecs, JupyterKernelSpecInfo } from './durableServerApi';
+import { throwIfCancelled, withDurableKernelProgress } from './durableProgress';
 import { DURABLE_COLLECTION_ID } from './jupyterServerCollection';
 import {
 	durableControllerIds,
@@ -11,6 +12,7 @@ import { log } from '../util/logging';
 
 const SELECT_RETRY_MS = 8000;
 const SELECT_RETRY_INTERVAL_MS = 400;
+const SELECT_PROGRESS_TITLE = 'Selecting durable kernel…';
 
 export async function selectDurableNotebookKernel(
 	editor: vscode.NotebookEditor,
@@ -24,8 +26,18 @@ export async function selectDurableNotebookKernel(
 
 	let specs: JupyterKernelSpecInfo[] = [];
 	try {
-		specs = await listServerKernelSpecs(record);
+		specs = await withDurableKernelProgress(
+			SELECT_PROGRESS_TITLE,
+			async (progress, token) => {
+				progress.report({ message: 'Reading kernels on the durable server…' });
+				throwIfCancelled(token);
+				return listServerKernelSpecs(record);
+			}
+		);
 	} catch (err) {
+		if (err instanceof vscode.CancellationError) {
+			throw err;
+		}
 		log(`[DurableJupyter] Could not list durable kernelspecs: ${err}`);
 		await openStockKernelPicker(editor);
 		return;
@@ -41,7 +53,13 @@ export async function selectDurableNotebookKernel(
 		return;
 	}
 
-	const selected = await selectRemoteKernel(editor, record, chosen);
+	const selected = await withDurableKernelProgress(
+		SELECT_PROGRESS_TITLE,
+		async (progress, token) => {
+			progress.report({ message: `Attaching ${chosen.displayName}…` });
+			return selectRemoteKernel(editor, record, chosen, token);
+		}
+	);
 	if (selected) {
 		return;
 	}
@@ -80,13 +98,16 @@ async function pickKernelSpec(
 async function selectRemoteKernel(
 	editor: vscode.NotebookEditor,
 	record: DurableServerRecord,
-	spec: JupyterKernelSpecInfo
+	spec: JupyterKernelSpecInfo,
+	token?: vscode.CancellationToken
 ): Promise<boolean> {
 	const ids = durableControllerIds(DURABLE_COLLECTION_ID, record.id, spec);
 	const hadKernel = !!(await getNotebookKernel(editor.notebook.uri));
 	const deadline = Date.now() + SELECT_RETRY_MS;
 	while (Date.now() < deadline) {
+		throwIfCancelled(token);
 		for (const id of ids) {
+			throwIfCancelled(token);
 			try {
 				const ok = await vscode.commands.executeCommand<boolean>('notebook.selectKernel', {
 					notebookEditor: editor,
@@ -100,6 +121,9 @@ async function selectRemoteKernel(
 					return true;
 				}
 			} catch (err) {
+				if (err instanceof vscode.CancellationError) {
+					throw err;
+				}
 				log(`[DurableJupyter] notebook.selectKernel ${id} failed: ${err}`);
 			}
 		}

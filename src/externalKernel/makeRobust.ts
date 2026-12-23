@@ -341,6 +341,9 @@ async function reconnectNotebookIfMapped(
 	try {
 		await selectDurableKernel(targetEditor, deps.manager);
 	} catch (err) {
+		if (err instanceof vscode.CancellationError) {
+			return;
+		}
 		log(`[MakeRobust] Reconnect selectKernel failed: ${err}`);
 	}
 }
