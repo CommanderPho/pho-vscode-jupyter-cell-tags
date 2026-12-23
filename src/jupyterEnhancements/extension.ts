@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { notifyFailedCellExecution } from './failedCellNotification';
 
 // --- DECORATION TYPES ---
 let successBgDec: vscode.TextEditorDecorationType;
@@ -447,7 +448,7 @@ const executeOneEnhancedCell = async (
 			? `Failed to execute cell ${cell.index}. Execution stopped.`
 			: `Failed to execute cell ${cell.index}: ${e}`;
 		output.appendLine(`[ERROR] ${errorMsg}`);
-		vscode.window.showErrorMessage(errorMsg);
+		void notifyFailedCellExecution(cell, errorMsg);
 		success = false;
 	} finally {
 		stopAnim();
@@ -583,7 +584,10 @@ const runSequenceHandler = async (mode: 'below' | 'above' | 'all', args?: any) =
 				success = await executeCellAndWaitNative(cell);
 			} catch (error) {
 				output.appendLine(`[ERROR] Cell ${cell.index} execution failed: ${error}`);
-				vscode.window.showErrorMessage(`Failed to execute cell ${cell.index}. Execution stopped.`);
+				void notifyFailedCellExecution(
+					cell,
+					`Failed to execute cell ${cell.index}. Execution stopped.`
+				);
 				success = false;
 			} finally {
 				stopAnim();
@@ -727,7 +731,7 @@ async function executeCellAndWaitNative(cell: vscode.NotebookCell): Promise<bool
 		}).then(undefined, (err) => {
 			const errorMsg = `Failed to execute cell ${cell.index}: ${err}`;
 			output.appendLine(`[ERROR] ${errorMsg}`);
-			vscode.window.showErrorMessage(errorMsg);
+			void notifyFailedCellExecution(cell, errorMsg);
 			fail(err);
 		});
 	});

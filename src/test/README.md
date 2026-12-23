@@ -27,6 +27,7 @@ Host matrix (`npm test`):
 - Registration of every `contributes.commands` id
 - Tag CRUD, neighbor tag suggestions, selection, headings, export/import
 - Outline, jumpbacks, navigation, filter, filtered-tab snapshot, git-diff, dependency-chain
+- Follow Executing Cells toggle commands and per-notebook session state (kernel follow/reveal checks stay behind `JUPYTER_CELL_TAGS_KERNEL_TESTS=1`)
 - Durable-kernel `copyUrl` / `showLog` / status menu / `makeRobust` without a live kernel (does not start a server)
 - Disabling `features.durableKernel` unregisters Make Kernel Robust and the other durable commands
 - Existing outline-sync host tests, now using the shared fixture
@@ -52,4 +53,4 @@ These still need notebook cell page objects that neither WebdriverIO nor ExTeste
 - Workspace settings (all feature flags on): `src/test/workspace/.vscode/settings.json`
 - Host tests: `src/**/*.vscode.test.ts` (includes tag-sorting tests because `tagSorting.ts` imports `vscode`)
 - GUI smokes: `src/test/gui/*.gui.ts` (not compiled by the extension `tsc`)
-- Node unit tests: `src/dependencyChain/buildChain.test.ts`, `src/outlineSync/test/setup.test.ts`, `src/notebookFilter/filteredCellSnapshot.test.ts`, `src/noteAllTags/tagColorCellBorders.test.ts`, `src/cellTags/tagSuggestions.test.ts`, `src/externalKernel/robustMapping.test.ts`, `src/externalKernel/checkpointNamespace.test.ts`, and `src/externalKernel/jupyterKernelIds.test.ts`
+- Node unit tests: `src/dependencyChain/buildChain.test.ts`, `src/outlineSync/test/setup.test.ts`, `src/notebookFilter/filteredCellSnapshot.test.ts`, `src/noteAllTags/tagColorCellBorders.test.ts`, `src/cellTags/tagSuggestions.test.ts`, `src/externalKernel/robustMapping.test.ts`, `src/externalKernel/checkpointNamespace.test.ts`, `src/externalKernel/jupyterKernelIds.test.ts`, `src/followExecution/executionSummary.test.ts`, and `src/followExecution/followSession.test.ts`

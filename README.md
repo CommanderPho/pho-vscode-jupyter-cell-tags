@@ -28,6 +28,7 @@ This extension replaces the tags extension that ships with the [Jupyter extensio
 - Manage tags in the **Cell Tags** and **All Notebook Tags** views ![Cell tags view](images/cell-tags-view.png)
 - Edit notebook tag metadata as JSON (**Edit Cell Tags (JSON)**) ![Cell tags json](images/cell-tags-json.png)
 - **Execute Tag Run Group** runs every cell that has a chosen tag. Tags that start with `run-` appear first in the list.
+- **Follow Executing Cells** is a notebook toolbar switch (off by default). When it is on, multi-cell runs scroll to the cell that is currently executing, and a failed cell in that batch is scrolled into view. Press Esc while the notebook is focused to stop following.
 - Color, rename, sort, and remove tags from all cells in the All Notebook Tags view
 - Optional **tag color cell borders** draw a thin box around a cell for the first tag with a set color, plus extra left/right stripes for additional colored tags (off by default under **Features**)
 - **Jumpbacks** bookmark a cell or text line and jump back to it

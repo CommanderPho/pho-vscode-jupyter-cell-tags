@@ -84,7 +84,9 @@
 		"onCommand:jupyter-cell-tags.externalKernel.showLog",
 		"onCommand:jupyter-cell-tags.externalKernel.selectKernel",
 		"onCommand:jupyter-cell-tags.externalKernel.statusMenu",
-		"onCommand:jupyter-cell-tags.externalKernel.makeRobust"
+		"onCommand:jupyter-cell-tags.externalKernel.makeRobust",
+		"onCommand:jupyter-cell-tags.followExecution.enable",
+		"onCommand:jupyter-cell-tags.followExecution.disable"
 	],
 	"repository": {
 		"type": "git",
@@ -559,6 +561,24 @@
 				"title": "🏷️ Run Tag",
 				"icon": "$(run-all)",
 				"category": "Jupyter"
+			},
+			{
+				"command": "jupyter-cell-tags.followExecution.enable",
+				"title": "Follow Executing Cells: Off",
+				"icon": {
+					"light": "resources/light/follow-toggle-off.svg",
+					"dark": "resources/dark/follow-toggle-off.svg"
+				},
+				"category": "Jupyter Cell Tags"
+			},
+			{
+				"command": "jupyter-cell-tags.followExecution.disable",
+				"title": "Follow Executing Cells: On (Esc to turn off)",
+				"icon": {
+					"light": "resources/light/follow-toggle-on.svg",
+					"dark": "resources/dark/follow-toggle-on.svg"
+				},
+				"category": "Jupyter Cell Tags"
 			},
 			{
 				"command": "jupyter-cell-tags.deleteCellsUnderHeading",
@@ -1057,6 +1077,16 @@
 					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.notebookFilter"
 				},
 				{
+					"command": "jupyter-cell-tags.followExecution.enable",
+					"group": "Jupyter Cell Tags",
+					"when": "notebookType == jupyter-notebook && resourceScheme != pho-filtered && !jupyter-cell-tags.followExecution.enabled"
+				},
+				{
+					"command": "jupyter-cell-tags.followExecution.disable",
+					"group": "Jupyter Cell Tags",
+					"when": "notebookType == jupyter-notebook && resourceScheme != pho-filtered && jupyter-cell-tags.followExecution.enabled"
+				},
+				{
 					"command": "jupyter-cell-tags.externalKernel.selectKernel",
 					"group": "Durable Jupyter",
 					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel"
@@ -1313,6 +1343,16 @@
 				{
 					"command": "jupyter-cell-tags.executeRunGroup",
 					"group": "navigation/execute@6"
+				},
+				{
+					"command": "jupyter-cell-tags.followExecution.enable",
+					"group": "navigation/execute@6",
+					"when": "notebookType == jupyter-notebook && resourceScheme != pho-filtered && !jupyter-cell-tags.followExecution.enabled"
+				},
+				{
+					"command": "jupyter-cell-tags.followExecution.disable",
+					"group": "navigation/execute@6",
+					"when": "notebookType == jupyter-notebook && resourceScheme != pho-filtered && jupyter-cell-tags.followExecution.enabled"
 				},
 				{
 					"command": "jupyter-cell-tags.showNavigationMenu",
@@ -1686,6 +1726,11 @@
 				"command": "jupyter-cell-tags.jupyterEnhancements.runInScratchpad",
 				"key": "f11",
 				"when": "editorTextFocus && notebookEditorFocused && config.jupyter-cell-tags.features.jupyterEnhancements"
+			},
+			{
+				"command": "jupyter-cell-tags.followExecution.disable",
+				"key": "escape",
+				"when": "notebookEditorFocused && jupyter-cell-tags.followExecution.enabled && !findWidgetVisible && !suggestWidgetVisible && !inlineChatFocused && !renameInputVisible"
 			}
 		]
 	},
@@ -1700,7 +1745,7 @@
 		"package": "vsce package --no-yarn",
 		"pretest": "npm run compile",
 		"test": "node ./out/test/runTest.js",
-		"test:unit": "mocha --ui tdd --timeout 10000 --color \"./out/dependencyChain/buildChain.test.js\" \"./out/dependencyChain/sanitizeUnicode.test.js\" \"./out/outlineSync/test/setup.test.js\" \"./out/notebookFilter/filteredCellSnapshot.test.js\" \"./out/noteAllTags/tagColorCellBorders.test.js\" \"./out/util/featureLifecycle.test.js\" \"./out/cellMemory/format.test.js\" \"./out/cellHeadings/sectionUtils.test.js\" \"./out/customOutline/outlineSettingsPanel.test.js\" \"./out/customOutline/outlineGitHeat.test.js\" \"./out/cellTags/tagSuggestions.test.js\" \"./out/externalKernel/robustMapping.test.js\" \"./out/externalKernel/checkpointNamespace.test.js\" \"./out/externalKernel/jupyterKernelIds.test.js\"",
+		"test:unit": "mocha --ui tdd --timeout 10000 --color \"./out/dependencyChain/buildChain.test.js\" \"./out/dependencyChain/sanitizeUnicode.test.js\" \"./out/outlineSync/test/setup.test.js\" \"./out/notebookFilter/filteredCellSnapshot.test.js\" \"./out/noteAllTags/tagColorCellBorders.test.js\" \"./out/util/featureLifecycle.test.js\" \"./out/cellMemory/format.test.js\" \"./out/cellHeadings/sectionUtils.test.js\" \"./out/customOutline/outlineSettingsPanel.test.js\" \"./out/customOutline/outlineGitHeat.test.js\" \"./out/cellTags/tagSuggestions.test.js\" \"./out/externalKernel/robustMapping.test.js\" \"./out/externalKernel/checkpointNamespace.test.js\" \"./out/externalKernel/jupyterKernelIds.test.js\" \"./out/followExecution/executionSummary.test.js\" \"./out/followExecution/followSession.test.js\"",
 		"test:gui": "npm run compile && node src/test/gui/runGui.cjs"
 	},
 	"devDependencies": {

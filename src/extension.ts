@@ -33,6 +33,7 @@ import { activateDependencyChain } from './dependencyChain/startup';
 import { activateNotebookFilter } from './notebookFilter/startup';
 import { activateExternalKernel } from './externalKernel/startup';
 import { activateCellMemoryBreakdown } from './cellMemory/startup';
+import { activateFollowExecutionModule } from './followExecution/startup';
 import {
     isFeatureEnabled,
     migrateDeprecatedFeatureSettings,
@@ -87,6 +88,7 @@ export async function activate(context: vscode.ExtensionContext) {
         }
     }
     registerCellExecutionCommands(context);
+    activateFollowExecutionModule(context);
     activateNotebookRunGroups(context);
     activateCellHeadings(context);
     registerNavigationMenu(context);

@@ -86,7 +86,7 @@
 		"jupyter-cell-tags.showDebugExecutionMessages": false,
 		"jupyter-cell-tags.tagSortOrder": "creation-date",
 		"specstory.cloudSync.enabled": "never",
-		"jupyter-cell-tags.features.jumpbacks": false,
+		"jupyter-cell-tags.features.jumpbacks": true,
 		"jupyter-cell-tags.features.errorNavigation": true,
 		"jupyter-cell-tags.features.customOutline": true,
 		"jupyter-cell-tags.features.gitDiff": false,

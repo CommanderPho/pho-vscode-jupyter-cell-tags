@@ -8,6 +8,7 @@ import { getCellTags } from '../../helper';
 const path = require('path');
 import { Jupyter, Kernel } from '@vscode/jupyter-extension';
 import { getAllTagsFromActiveNotebook } from '../../util/notebookSelection';
+import { beginFollowSession } from '../../followExecution/followExecution';
 
 // export async function quickPickSpecificTags(knownTagQuickPickItems?: { label: string }[], quickPickMessage?: string) {
 //     const disposables: vscode.Disposable[] = [];
@@ -137,6 +138,8 @@ export async function executeGroup(targetRunTag: string, notebookCell?: vscode.N
     }
 
     log(`Executing ${targetCells.length} cell(s) with tag "${targetRunTag}" at indexes: ${targetCells.map((r) => r.start).join(', ')}`);
+
+    beginFollowSession(doc.uri, targetCells.length);
 
     await vscode.commands.executeCommand('notebook.cell.execute', {
         ranges: targetCells,
