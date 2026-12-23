@@ -15,7 +15,8 @@ interface FeaturePickItem extends vscode.QuickPickItem {
 
 /**
  * Always-on status bar + command that toggles `jupyter-cell-tags.features.*`
- * through a multi-select Quick Pick that stays open until click-out or Escape.
+ * through a multi-select Quick Pick. Checkbox changes apply immediately;
+ * OK / Enter, click-out, and Escape dismiss the picker.
  */
 export function registerFeatureToggleStatusBar(context: vscode.ExtensionContext): void {
 	const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 101);
@@ -48,9 +49,8 @@ function showFeaturePicker(): void {
 	const pick = vscode.window.createQuickPick<FeaturePickItem>();
 	pick.canSelectMany = true;
 	pick.ignoreFocusOut = false;
-	setHideOnDidAccept(pick, false);
 	pick.title = 'Jupyter Cell Tags features';
-	pick.placeholder = 'Toggle features. Click outside or press Escape to close.';
+	pick.placeholder = 'Toggle features. Click OK, click outside, or press Escape to close.';
 	pick.matchOnDescription = true;
 	pick.matchOnDetail = true;
 
@@ -90,6 +90,11 @@ function showFeaturePicker(): void {
 		void applySelectionDiff(selected);
 	});
 
+	// createQuickPick does not hide on accept; OK / Enter must dismiss explicitly.
+	pick.onDidAccept(() => {
+		pick.hide();
+	});
+
 	async function applySelectionDiff(selected: readonly FeaturePickItem[]): Promise<void> {
 		if (applying) {
 			return;
@@ -116,8 +121,4 @@ function showFeaturePicker(): void {
 	});
 
 	pick.show();
-}
-
-function setHideOnDidAccept(pick: vscode.QuickPick<FeaturePickItem>, value: boolean): void {
-	(pick as vscode.QuickPick<FeaturePickItem> & { hideOnDidAccept?: boolean }).hideOnDidAccept = value;
 }

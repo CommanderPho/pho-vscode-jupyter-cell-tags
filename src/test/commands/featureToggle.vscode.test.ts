@@ -192,14 +192,12 @@ suite('Feature hot-toggle', () => {
 		try {
 			stubs.stubCreateQuickPickManual();
 			await vscode.commands.executeCommand('jupyter-cell-tags.toggleFeatures');
-			const pick = stubs.lastQuickPick;
+			const pick = stubs.lastQuickPick as
+				| (vscode.QuickPick<vscode.QuickPickItem> & { fireAccept: () => void; hidden: boolean })
+				| undefined;
 			assert.ok(pick, 'toggleFeatures should create a Quick Pick');
 			assert.strictEqual(pick.canSelectMany, true);
 			assert.strictEqual(pick.ignoreFocusOut, false);
-			assert.strictEqual(
-				(pick as vscode.QuickPick<vscode.QuickPickItem> & { hideOnDidAccept?: boolean }).hideOnDidAccept,
-				false
-			);
 
 			const jumpbacksItem = pick.items.find((item) =>
 				(item.detail ?? '').includes('features.jumpbacks')
@@ -221,8 +219,17 @@ suite('Feature hot-toggle', () => {
 				false
 			);
 			assert.ok(pick.items.length > 0, 'picker should stay open after a toggle');
+			assert.strictEqual(pick.hidden, false, 'checkbox toggle should not dismiss the picker');
+
+			pick.fireAccept();
+			assert.strictEqual(pick.hidden, true, 'OK / Enter should dismiss the picker');
 		} finally {
-			stubs.lastQuickPick?.hide();
+			const pick = stubs.lastQuickPick as
+				| (vscode.QuickPick<vscode.QuickPickItem> & { hidden?: boolean })
+				| undefined;
+			if (pick && !pick.hidden) {
+				pick.hide();
+			}
 			stubs.restore();
 		}
 	});

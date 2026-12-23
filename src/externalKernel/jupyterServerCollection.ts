@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { Jupyter, JupyterServer } from '@vscode/jupyter-extension';
 import { DurableServerManager, DurableServerRecord } from './DurableServerManager';
 
-const COLLECTION_ID = 'jupyter-cell-tags.durable';
+export const DURABLE_COLLECTION_ID = 'jupyter-cell-tags.durable';
 const COLLECTION_LABEL = 'Durable Jupyter (survives reload)';
 
 const CMD_START = 'Start Durable Server';
@@ -41,7 +41,7 @@ export class DurableJupyterServerCollection implements vscode.Disposable {
 		this.changeEmitter = new vscode.EventEmitter<void>();
 		this.serversSub = this.manager.onDidChangeServers(() => this.changeEmitter?.fire());
 
-		const collection = jupyter.createJupyterServerCollection(COLLECTION_ID, COLLECTION_LABEL, {
+		const collection = jupyter.createJupyterServerCollection(DURABLE_COLLECTION_ID, COLLECTION_LABEL, {
 			onDidChangeServers: this.changeEmitter.event,
 			provideJupyterServers: async () => this.toJupyterServers(),
 			resolveJupyterServer: async (server: JupyterServer) => server,

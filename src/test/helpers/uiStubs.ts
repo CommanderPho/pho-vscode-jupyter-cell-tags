@@ -61,6 +61,7 @@ export class UiStubs {
 			const triggerButton = new vscode.EventEmitter<vscode.QuickInputButton>();
 			const triggerItemButton = new vscode.EventEmitter<vscode.QuickPickItemButtonEvent<T>>();
 			let selectedItems: readonly T[] = [];
+			let hidden = false;
 			const fake = {
 				value: '',
 				placeholder: undefined,
@@ -93,7 +94,14 @@ export class UiStubs {
 						accept
 					);
 				},
-				hide: () => hide.fire(),
+				hide: () => {
+					hidden = true;
+					hide.fire();
+				},
+				fireAccept: () => accept.fire(),
+				get hidden() {
+					return hidden;
+				},
 				dispose: () => {
 					accept.dispose();
 					hide.dispose();
@@ -103,7 +111,11 @@ export class UiStubs {
 					triggerButton.dispose();
 					triggerItemButton.dispose();
 				}
-			} as unknown as vscode.QuickPick<T> & { hideOnDidAccept: boolean };
+			} as unknown as vscode.QuickPick<T> & {
+				hideOnDidAccept: boolean;
+				fireAccept: () => void;
+				hidden: boolean;
+			};
 			Object.defineProperty(fake, 'selectedItems', {
 				get: () => selectedItems,
 				set: (value: readonly T[]) => {

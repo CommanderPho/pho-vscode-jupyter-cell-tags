@@ -75,17 +75,52 @@ export async function listServerKernels(
 	return Array.isArray(kernels) ? kernels : [];
 }
 
+export type JupyterKernelSpecInfo = {
+	name: string;
+	displayName: string;
+	language: string;
+	argv: string[];
+	executable: string;
+};
+
+export async function listServerKernelSpecs(
+	record: Pick<DurableServerRecord, 'baseUrl' | 'token'>
+): Promise<JupyterKernelSpecInfo[]> {
+	const specs = await requestJson<{
+		default?: string;
+		kernelspecs?: Record<
+			string,
+			{
+				name?: string;
+				spec?: {
+					display_name?: string;
+					language?: string;
+					argv?: string[];
+				};
+			}
+		>;
+	}>(record, 'GET', '/api/kernelspecs');
+
+	return Object.entries(specs.kernelspecs ?? {}).map(([key, entry]) => {
+		const argv = Array.isArray(entry.spec?.argv) ? entry.spec!.argv!.map(String) : [];
+		const name = entry.name || key;
+		return {
+			name,
+			displayName: entry.spec?.display_name || name,
+			language: (entry.spec?.language || '').toLowerCase(),
+			argv,
+			executable: argv[0] || '',
+		};
+	});
+}
+
 export async function pickPythonKernelName(
 	record: Pick<DurableServerRecord, 'baseUrl' | 'token'>
 ): Promise<string> {
 	try {
-		const specs = await requestJson<{
-			default?: string;
-			kernelspecs?: Record<string, { name?: string; spec?: { language?: string } }>;
-		}>(record, 'GET', '/api/kernelspecs');
-		const entries = Object.values(specs.kernelspecs ?? {});
-		const python = entries.find((entry) => (entry.spec?.language || '').toLowerCase() === 'python');
-		return python?.name || specs.default || 'python3';
+		const specs = await listServerKernelSpecs(record);
+		const python = specs.find((entry) => entry.language === 'python');
+		return python?.name || specs[0]?.name || 'python3';
 	} catch {
 		return 'python3';
 	}

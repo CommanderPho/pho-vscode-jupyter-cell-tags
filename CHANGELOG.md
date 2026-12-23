@@ -6,6 +6,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## Unreleased
 
+- **Select Durable Kernel** attaches a kernelspec from the durable Jupyter server directly, so Windows no longer opens the stock kernel picker that flashes empty console windows while it probes local Pythons. Durable server probes and startup also use windowless Python launchers on Windows.
 - **Make Kernel Robust** converts a notebook already running on a normal VS Code kernel onto the durable Jupyter server. VS Code still kills the original local process, so restorable variables are checkpointed and restored on the durable kernel, then the notebook reconnects after restart. The command and reconnect path turn off with `features.durableKernel`. **Make Kernel Robust** appears in the Durable menu when the notebook has a kernel that is not already robust. If Jupyter blocks kernel API access, the command asks you to trust the workspace or grant access in **Jupyter: Manage Access To Jupyter Kernels**.
 - After a tag is added to a cell, neighboring cells (within 5) show a one-click `+?` suggestion for that tag for 10 seconds (`tagSuggestionTimeoutSeconds`). Applying a suggestion moves the origin cell and restarts the timeout.
 - Bundle the extension into a single `out/extension.js` file so the VSIX loads one JavaScript file instead of the unbundled `out/` tree.

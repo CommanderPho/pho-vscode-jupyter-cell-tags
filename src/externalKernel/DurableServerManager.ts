@@ -105,24 +105,14 @@ export class DurableServerManager implements vscode.Disposable {
 			});
 		}
 
-		const fromPythonExt = await tryGetPythonExtensionInterpreter();
-		if (fromPythonExt) {
-			candidates.push({ path: fromPythonExt, source: 'Python extension active interpreter' });
-		}
-
-		for (const cmd of process.platform === 'win32' ? ['python', 'py'] : ['python3', 'python']) {
-			candidates.push({ path: cmd, source: 'PATH' });
-		}
-
-		const tried: string[] = [];
-		for (const c of candidates) {
+		const tryCandidate = async (c: { path: string; source: string }, tried: string[]): Promise<string | undefined> => {
 			if (tried.includes(c.path)) {
-				continue;
+				return undefined;
 			}
 			tried.push(c.path);
 			if (isWindowsAppsStub(c.path)) {
 				this.append(`Skipping WindowsApps Python stub (${c.source}): ${c.path}`);
-				continue;
+				return undefined;
 			}
 			const ok = await isRunnablePython(c.path);
 			if (ok) {
@@ -130,6 +120,33 @@ export class DurableServerManager implements vscode.Disposable {
 				return c.path;
 			}
 			this.append(`Skipping Python candidate (${c.source}): ${c.path}`);
+			return undefined;
+		};
+
+		const tried: string[] = [];
+		for (const c of candidates) {
+			const found = await tryCandidate(c, tried);
+			if (found) {
+				return found;
+			}
+		}
+
+		const fromPythonExt = await tryGetPythonExtensionInterpreter();
+		if (fromPythonExt) {
+			const found = await tryCandidate(
+				{ path: fromPythonExt, source: 'Python extension active interpreter' },
+				tried
+			);
+			if (found) {
+				return found;
+			}
+		}
+
+		for (const cmd of process.platform === 'win32' ? ['python', 'py'] : ['python3', 'python']) {
+			const found = await tryCandidate({ path: cmd, source: 'PATH' }, tried);
+			if (found) {
+				return found;
+			}
 		}
 
 		const configuredHint = configured
@@ -244,6 +261,7 @@ export class DurableServerManager implements vscode.Disposable {
 		const python = await this.resolvePythonExecutable();
 		const preferredEntrypoint = await this.preflightJupyter(python);
 		const spawnExe = this.resolveSpawnExecutable(python);
+		const launch = windowsDurableLaunch(python, spawnExe);
 		const token = crypto.randomBytes(24).toString('hex');
 		const preferred = this.defaultPortSetting();
 		const port = preferred > 0 ? preferred : await getFreePort();
@@ -290,12 +308,12 @@ export class DurableServerManager implements vscode.Disposable {
 
 			// Fresh log fd per attempt so inheritance stays valid on Windows
 			const outFd = fs.openSync(logPath, 'a');
-			this.append(`Starting ${attempt.label} via ${spawnExe} on port ${port}…`);
+			this.append(`Starting ${attempt.label} via ${launch.exe} on port ${port}…`);
 			this.append(`Log: ${logPath}`);
 
 			let child: ChildProcess | undefined;
 			try {
-				child = spawn(spawnExe, attempt.moduleArgs, {
+				child = spawn(launch.exe, [...launch.prefixArgs, ...attempt.moduleArgs], {
 					cwd: this.workspaceCwd(),
 					detached: true,
 					windowsHide: true,
@@ -661,7 +679,10 @@ function isWindowsAppsStub(executable: string): boolean {
 		return false;
 	}
 	const normalized = path.normalize(executable).toLowerCase();
-	return normalized.includes(`${path.sep}windowsapps${path.sep}`) && /python(\.exe)?$/i.test(normalized);
+	return (
+		normalized.includes(`${path.sep}windowsapps${path.sep}`) &&
+		/pythonw?(\.exe)?$/i.test(normalized)
+	);
 }
 
 function readLogTail(logPath: string, maxLines: number): string {
@@ -677,9 +698,91 @@ function readLogTail(logPath: string, maxLines: number): string {
 	}
 }
 
+function resolveWindowsExecutable(command: string): string | undefined {
+	if (process.platform !== 'win32') {
+		return command;
+	}
+	const trimmed = command.trim();
+	if (!trimmed) {
+		return undefined;
+	}
+	if (trimmed.includes(path.sep) || trimmed.includes('/') || trimmed.includes(':')) {
+		const normalized = path.normalize(trimmed);
+		return fs.existsSync(normalized) ? normalized : undefined;
+	}
+
+	const pathEnv = process.env.PATH || process.env.Path || '';
+	const names = trimmed.toLowerCase().endsWith('.exe')
+		? [trimmed]
+		: [`${trimmed}.exe`, trimmed];
+	for (const dir of pathEnv.split(path.delimiter)) {
+		if (!dir) {
+			continue;
+		}
+		for (const name of names) {
+			const full = path.join(dir, name);
+			if (fs.existsSync(full) && !isWindowsAppsStub(full)) {
+				return full;
+			}
+		}
+	}
+	return undefined;
+}
+
+/**
+ * On Windows, start Jupyter through pythonw so the detached parent has no console,
+ * then launch python.exe with CREATE_NO_WINDOW so Jupyter and its children inherit
+ * a hidden console instead of each opening an empty cmd window.
+ */
+function windowsDurableLaunch(
+	python: string,
+	spawnExe: string
+): { exe: string; prefixArgs: string[] } {
+	if (process.platform !== 'win32') {
+		return { exe: spawnExe, prefixArgs: [] };
+	}
+	const pythonw = /pythonw\.exe$/i.test(spawnExe) ? spawnExe : hiddenPythonExecutable(python);
+	if (!/pythonw\.exe$/i.test(pythonw) && !/pyw\.exe$/i.test(pythonw)) {
+		return { exe: spawnExe, prefixArgs: [] };
+	}
+	const pythonExe = resolveWindowsExecutable(python) ?? python;
+	const launcher = [
+		'import subprocess, sys',
+		'CREATE_NO_WINDOW = 0x08000000',
+		'exe = sys.argv[1]',
+		'args = sys.argv[2:]',
+		'proc = subprocess.Popen([exe, *args], stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr, creationflags=CREATE_NO_WINDOW)',
+		'raise SystemExit(proc.wait())',
+	].join('; ');
+	return { exe: pythonw, prefixArgs: ['-c', launcher, pythonExe] };
+}
+
+function hiddenPythonExecutable(python: string): string {
+	if (process.platform !== 'win32') {
+		return python;
+	}
+	const resolved = resolveWindowsExecutable(python) ?? python;
+	if (/pythonw\.exe$/i.test(resolved) || /pyw\.exe$/i.test(resolved)) {
+		return resolved;
+	}
+	if (/python\.exe$/i.test(resolved)) {
+		const pythonw = resolved.replace(/python\.exe$/i, 'pythonw.exe');
+		if (fs.existsSync(pythonw)) {
+			return pythonw;
+		}
+	}
+	if (/py\.exe$/i.test(resolved)) {
+		const pyw = resolved.replace(/py\.exe$/i, 'pyw.exe');
+		if (fs.existsSync(pyw)) {
+			return pyw;
+		}
+	}
+	return resolved;
+}
+
 function canImportModule(python: string, moduleName: string): Promise<boolean> {
 	return new Promise((resolve) => {
-		const child = spawn(python, ['-c', `import ${moduleName}`], {
+		const child = spawn(hiddenPythonExecutable(python), ['-c', `import ${moduleName}`], {
 			windowsHide: true,
 			shell: false,
 			stdio: ['ignore', 'ignore', 'ignore'],
@@ -759,16 +862,22 @@ function isRunnablePython(executable: string): Promise<boolean> {
 			resolve(false);
 			return;
 		}
+		const resolved =
+			process.platform === 'win32' ? resolveWindowsExecutable(executable) ?? executable : executable;
+		if (isWindowsAppsStub(resolved)) {
+			resolve(false);
+			return;
+		}
 		// Absolute / relative paths must exist on disk
-		if (executable.includes(path.sep) || executable.includes('/') || executable.includes(':')) {
-			const normalized = path.normalize(executable);
+		if (resolved.includes(path.sep) || resolved.includes('/') || resolved.includes(':')) {
+			const normalized = path.normalize(resolved);
 			if (!fs.existsSync(normalized)) {
 				resolve(false);
 				return;
 			}
 		}
 
-		const child = spawn(executable, ['-c', 'import sys; print(sys.executable)'], {
+		const child = spawn(hiddenPythonExecutable(resolved), ['-c', 'import sys'], {
 			windowsHide: true,
 			shell: false,
 			stdio: ['ignore', 'ignore', 'ignore'],

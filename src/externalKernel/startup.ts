@@ -4,6 +4,7 @@ import * as path from 'path';
 import { DurableServerManager } from './DurableServerManager';
 import { DurableJupyterServerCollection } from './jupyterServerCollection';
 import { DurableKernelStatusMonitor } from './statusMonitor';
+import { selectDurableNotebookKernel } from './selectDurableKernel';
 import { isKernelAccessRevokedError } from './kernelAccess';
 import {
 	makeNotebookKernelRobust,
@@ -245,11 +246,7 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 				}
 			}
 
-			// Must pass notebookEditor; bare notebook.selectKernel can throw
-			// "Cannot use 'in' operator to search for 'notebookEditorId' in null".
-			await vscode.commands.executeCommand('notebook.selectKernel', {
-				notebookEditor: editor,
-			});
+			await selectDurableNotebookKernel(editor, manager);
 		}),
 
 		vscode.commands.registerCommand('jupyter-cell-tags.externalKernel.makeRobust', async () => {

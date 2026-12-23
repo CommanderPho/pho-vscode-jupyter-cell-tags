@@ -12,6 +12,7 @@ import {
 import { formatRestoreSummary } from './restoreSummary';
 import { startServerPythonKernel } from './durableServerApi';
 import { getNotebookKernel } from './kernelExec';
+import { selectDurableNotebookKernel } from './selectDurableKernel';
 
 export async function notebookKernelCanBeMadeRobust(
 	notebookUri: vscode.Uri,
@@ -116,10 +117,11 @@ function delay(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function selectDurableKernel(editor: vscode.NotebookEditor): Promise<void> {
-	await vscode.commands.executeCommand('notebook.selectKernel', {
-		notebookEditor: editor,
-	});
+async function selectDurableKernel(
+	editor: vscode.NotebookEditor,
+	manager: DurableServerManager
+): Promise<void> {
+	await selectDurableNotebookKernel(editor, manager);
 }
 
 export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<void> {
@@ -208,10 +210,7 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 		`[MakeRobust] Durable server kernel ${remoteKernel.id} (${remoteKernel.name})`
 	);
 
-	vscode.window.showInformationMessage(
-		'Select Durable Jupyter, then the Python kernel, to finish making this notebook robust.'
-	);
-	await selectDurableKernel(editor);
+	await selectDurableKernel(editor, deps.manager);
 
 	const newPid = await waitForKernelPidChange(
 		editor.notebook.uri,
@@ -340,7 +339,7 @@ async function reconnectNotebookIfMapped(
 		return;
 	}
 	try {
-		await selectDurableKernel(targetEditor);
+		await selectDurableKernel(targetEditor, deps.manager);
 	} catch (err) {
 		log(`[MakeRobust] Reconnect selectKernel failed: ${err}`);
 	}
