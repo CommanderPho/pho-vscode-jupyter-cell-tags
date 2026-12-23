@@ -2,7 +2,7 @@
 	"name": "pho-vscode-jupyter-cell-tags",
 	"displayName": "Pho Jupyter Cell Tags",
 	"description": "Extended Jupyter Cell Tags support for VS Code",
-	"version": "0.8.6",
+	"version": "0.8.7",
 	"publisher": "phohale",
 	"preview": true,
 	"icon": "icon.png",
@@ -27,6 +27,7 @@
 		"onNotebookEditor:editor.onDidChangeActiveNotebookEditor",
 		"onCommand:jupyter-cell-tags.removeTag",
 		"onCommand:jupyter-cell-tags.addTag",
+		"onCommand:jupyter-cell-tags.applySuggestedTag",
 		"onCommand:jupyter-cell-tags.editTagsInJSON",
 		"onCommand:jupyter-cell-tags.paramaterize",
 		"onCommand:jupyter-cell-tags.executeRunGroup",
@@ -82,7 +83,8 @@
 		"onCommand:jupyter-cell-tags.externalKernel.copyUrl",
 		"onCommand:jupyter-cell-tags.externalKernel.showLog",
 		"onCommand:jupyter-cell-tags.externalKernel.selectKernel",
-		"onCommand:jupyter-cell-tags.externalKernel.statusMenu"
+		"onCommand:jupyter-cell-tags.externalKernel.statusMenu",
+		"onCommand:jupyter-cell-tags.externalKernel.makeRobust"
 	],
 	"repository": {
 		"type": "git",
@@ -222,6 +224,12 @@
 						"default": 30,
 						"minimum": 1,
 						"description": "🏷️ Days until a newly created tag fades from hot red to the default icon in the All Notebook Tags view (only when no manual color is set)"
+					},
+					"jupyter-cell-tags.tagSuggestionTimeoutSeconds": {
+						"type": "number",
+						"default": 10,
+						"minimum": 0,
+						"description": "🏷️ Seconds to show recently added tags as one-click suggestions on neighboring cells (within 5 cells). Set to 0 to disable."
 					},
 					"jupyter-cell-tags.debugPrint": {
 						"type": "boolean",
@@ -502,6 +510,10 @@
 				"title": "🏷️➕ Add Tag to Cell",
 				"icon": "$(add)",
 				"when": "jupyter-cell-tags.singleCellSelected"
+			},
+			{
+				"command": "jupyter-cell-tags.applySuggestedTag",
+				"title": "🏷️➕ Apply Suggested Cell Tag"
 			},
 			{
 				"command": "jupyter-cell-tags.addTagsToSelectedCells",
@@ -921,10 +933,20 @@
 					"dark": "media/durable-kernel-active.svg"
 				},
 				"category": "Durable Jupyter"
+			},
+			{
+				"command": "jupyter-cell-tags.externalKernel.makeRobust",
+				"title": "Make Kernel Robust",
+				"icon": "$(shield)",
+				"category": "Durable Jupyter"
 			}
 		],
 		"menus": {
 			"commandPalette": [
+				{
+					"command": "jupyter-cell-tags.applySuggestedTag",
+					"when": "false"
+				},
 				{
 					"command": "jupyter-cell-tags.toggleFeatures",
 					"group": "Jupyter Cell Tags"
@@ -1036,6 +1058,11 @@
 				},
 				{
 					"command": "jupyter-cell-tags.externalKernel.selectKernel",
+					"group": "Durable Jupyter",
+					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel"
+				},
+				{
+					"command": "jupyter-cell-tags.externalKernel.makeRobust",
 					"group": "Durable Jupyter",
 					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel"
 				},
@@ -1341,6 +1368,11 @@
 					"command": "jupyter-cell-tags.externalKernel.statusMenu",
 					"group": "status@10",
 					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel && jupyter-cell-tags.externalKernel.healthy"
+				},
+				{
+					"command": "jupyter-cell-tags.externalKernel.makeRobust",
+					"group": "status@11",
+					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel"
 				}
 			],
 			"notebook/cellGutter": [
@@ -1663,13 +1695,17 @@
 		]
 	},
 	"scripts": {
-		"vscode:prepublish": "npm run compile",
-		"compile": "tsc -p ./",
-		"watch": "tsc -watch -p ./",
-		"package": "npm run compile && vsce package --no-yarn",
+		"vscode:prepublish": "npm run check-types && node esbuild.js --production",
+		"check-types": "tsc -p ./ --noEmit",
+		"compile-tests": "tsc -p ./",
+		"compile": "npm run compile-tests && node esbuild.js",
+		"watch": "npm-run-all --parallel watch:tsc watch:esbuild",
+		"watch:tsc": "tsc -watch -p ./",
+		"watch:esbuild": "node esbuild.js --watch",
+		"package": "vsce package --no-yarn",
 		"pretest": "npm run compile",
 		"test": "node ./out/test/runTest.js",
-		"test:unit": "mocha --ui tdd --timeout 10000 --color \"./out/dependencyChain/buildChain.test.js\" \"./out/dependencyChain/sanitizeUnicode.test.js\" \"./out/outlineSync/test/setup.test.js\" \"./out/notebookFilter/filteredCellSnapshot.test.js\" \"./out/noteAllTags/tagColorCellBorders.test.js\" \"./out/util/featureLifecycle.test.js\" \"./out/cellMemory/format.test.js\" \"./out/cellHeadings/sectionUtils.test.js\" \"./out/customOutline/outlineSettingsPanel.test.js\" \"./out/customOutline/outlineGitHeat.test.js\"",
+		"test:unit": "mocha --ui tdd --timeout 10000 --color \"./out/dependencyChain/buildChain.test.js\" \"./out/dependencyChain/sanitizeUnicode.test.js\" \"./out/outlineSync/test/setup.test.js\" \"./out/notebookFilter/filteredCellSnapshot.test.js\" \"./out/noteAllTags/tagColorCellBorders.test.js\" \"./out/util/featureLifecycle.test.js\" \"./out/cellMemory/format.test.js\" \"./out/cellHeadings/sectionUtils.test.js\" \"./out/customOutline/outlineSettingsPanel.test.js\" \"./out/customOutline/outlineGitHeat.test.js\" \"./out/cellTags/tagSuggestions.test.js\" \"./out/externalKernel/robustMapping.test.js\" \"./out/externalKernel/checkpointNamespace.test.js\"",
 		"test:gui": "npm run compile && node src/test/gui/runGui.cjs"
 	},
 	"devDependencies": {
@@ -1685,8 +1721,10 @@
 		"@wdio/mocha-framework": "^9.32.0",
 		"@wdio/spec-reporter": "^9.32.0",
 		"@wdio/types": "^9.32.0",
+		"esbuild": "^0.28.2",
 		"fast-check": "^4.3.0",
 		"mocha": "^10.8.2",
+		"npm-run-all": "^4.1.5",
 		"path": "^0.12.7",
 		"ts-node": "^10.9.2",
 		"typescript": "^5.8.3",

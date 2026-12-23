@@ -2,7 +2,7 @@
 
 VS Code / Cursor extension (`phohale.pho-vscode-jupyter-cell-tags`) that extends Jupyter cell tags, run groups, outline, jumpbacks, git-diff cell highlighting, dependency chains, and notebook filtering.
 
-This is an extension, not a web app. There is no dev server. Build output is `out/` from `npm run compile` (`tsc -p ./`). Node version is **23.9.0** (`.nvmrc`).
+This is an extension, not a web app. There is no dev server. `npm run compile` emits tests and the unbundled extension to `out/` (`tsc -p ./`) and writes a development bundle to `dist/extension.js`. `npm run package` replaces `out/extension.js` with the production esbuild bundle so the VSIX ships one JavaScript file. Node version is **23.9.0** (`.nvmrc`).
 
 ## Commands
 
@@ -12,7 +12,7 @@ npm run compile
 npm run test:unit    # node Mocha, no VS Code window
 npm test             # Extension Host command matrix (@vscode/test-electron)
 npm run test:gui     # WebdriverIO GUI smokes (palette, tags tree, filter webview)
-npm run package      # compile + vsce package --no-yarn
+npm run package      # vsce package --no-yarn (prepublish bundles out/extension.js)
 ```
 
 Host tests copy `ms-toolsai.jupyter` and `ms-toolsai.jupyter-renderers` from `~/.vscode/extensions` when present. Kernel execution tests stay skipped unless `JUPYTER_CELL_TAGS_KERNEL_TESTS=1` and a Python kernel exist.
@@ -32,5 +32,5 @@ After this config lands on the default branch, point the Cloud Agents dashboard 
 - Use `xvfb-run -a npm run test:gui` for GUI smokes. Slower; needs a display (xvfb) and Chrome/Electron.
 - Do not set `JUPYTER_CELL_TAGS_KERNEL_TESTS=1` unless a Python kernel is installed. This environment does not install one.
 - Host/GUI launchers symlink the repo under `$TMPDIR/pho-jct` because the Windows checkout path contains a space. On Linux, Node ignores the `'junction'` symlink type and creates a normal symlink.
-- There is no `start` process. Compile on demand with `npm run compile` if `out/` is stale after a branch switch.
+- There is no `start` process. Compile on demand with `npm run compile` if `out/` is stale after a branch switch or after `npm run package`.
 - Chrome for computer-use is `/usr/bin/google-chrome-stable`.

@@ -1,6 +1,8 @@
 .vscode
 node_modules
-# out/
+dist/
+out/**
+!out/extension.js
 tsconfig.json
 webpack.config.js
 esbuild.js
@@ -19,6 +21,8 @@ examples/notebooks/
 .gitignore
 .nvmrc
 azure-pipeline.stable.yml
+.vscode-test.mjs
+AGENTS.md
 vscode-jupyter-cell-tags.code-workspace
 desktop.ini
 .editorconfig
@@ -32,11 +36,12 @@ test-uri.js
 .github/
 extension/
 
-# TypeScript source (runtime uses out/ only). Keep the symbol analyzer script.
-src/**/*.ts
-src/**/*.js
-src/**/*.map
-src/**/*.md
+# TypeScript sources. Runtime JS is the packaged esbuild bundle.
+# Keep the Python helpers loaded from the extension path.
+src/**
+!src/dependencyChain/analyzeSymbols.py*
+!src/externalKernel/checkpointNamespace.py*
+**/__pycache__/
 
 # Compiled tests and source maps
 **/*.map

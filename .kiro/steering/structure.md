@@ -63,6 +63,7 @@ The main `extension.ts` orchestrates activation by calling each module's registr
 
 - `package.json` - Extension manifest with commands, views, menus, keybindings
 - `tsconfig.json` - TypeScript compiler configuration
+- `esbuild.js` - Bundles `src/extension.ts` (`dist/` in development, `out/extension.js` when packaging)
 - `.prettierrc.js` - Code formatting rules
 - `.editorconfig` - Editor configuration
 - `.vscodeignore` - Files excluded from packaging

@@ -24,6 +24,7 @@ This extension replaces the tags extension that ships with the [Jupyter extensio
 ### Features
 
 - Add a tag to the current cell from the Command Palette (**Add Tag to Cell**) or from **+ Tag** on the cell ![Add cell tag](images/add-cell-tag.png)
+- After a tag is added, nearby cells (within 5) show a `+?` suggestion chip for 10 seconds so the same tag can be applied with one click. Applying a suggestion restarts that timeout from the new cell.
 - Manage tags in the **Cell Tags** and **All Notebook Tags** views ![Cell tags view](images/cell-tags-view.png)
 - Edit notebook tag metadata as JSON (**Edit Cell Tags (JSON)**) ![Cell tags json](images/cell-tags-json.png)
 - **Execute Tag Run Group** runs every cell that has a chosen tag. Tags that start with `run-` appear first in the list.
@@ -36,7 +37,7 @@ This extension replaces the tags extension that ships with the [Jupyter extensio
 - **Git Modified Cells** lists cells changed vs HEAD (or a chosen commit) and can highlight them
 - **Dependency Chain** finds upstream Python cells required to run the current cell
 - **Notebook Cell Filter** collapses cells that do not match chosen criteria, or opens matching cells (without outputs) in a read-only tab
-- **Durable Jupyter** starts a local Jupyter server that survives Extension Host restart
+- **Durable Jupyter** starts a local Jupyter server that survives Extension Host restart. **Make Kernel Robust** converts a notebook that is already running on a normal VS Code kernel: it saves restorable variables, switches the notebook onto the durable server, and reconnects after VS Code restarts
 - Each of these can be turned on or off under **Features** in settings
 
 ### License

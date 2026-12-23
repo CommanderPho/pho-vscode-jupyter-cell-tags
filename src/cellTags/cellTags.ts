@@ -10,6 +10,12 @@ import { getAllTagsFromActiveNotebook, reviveCell } from '../util/notebookSelect
 import { getActiveCell, getActiveCells } from '../util/notebookSelection';
 import { log } from '../util/logging';
 import { TagPropertiesManager } from '../tagProperties/tagPropertiesManager';
+import {
+    DEFAULT_TAG_SUGGESTION_TIMEOUT_SECONDS,
+    shouldShowTagSuggestion,
+    suggestionChipText,
+    tagSuggestionStore,
+} from './tagSuggestions';
 
 // Map of common hex colors to colored circle unicode characters
 const COLOR_TO_EMOJI: Record<string, string> = {
@@ -65,7 +71,81 @@ export async function addCellTag(cell: vscode.NotebookCell, tags: string[]) {
                 }
             }
         }
+        recordTagSuggestions(cell, newTags);
     }
+}
+
+function tagSuggestionTimeoutSeconds(): number {
+    const configured = vscode.workspace
+        .getConfiguration('jupyter-cell-tags')
+        .get<number>('tagSuggestionTimeoutSeconds', DEFAULT_TAG_SUGGESTION_TIMEOUT_SECONDS);
+    return typeof configured === 'number' && Number.isFinite(configured) ? configured : DEFAULT_TAG_SUGGESTION_TIMEOUT_SECONDS;
+}
+
+function recordTagSuggestions(cell: vscode.NotebookCell, tags: string[]): void {
+    const timeoutSeconds = tagSuggestionTimeoutSeconds();
+    const notebookUri = cell.notebook.uri.toString();
+    const originCellUri = cell.document.uri.toString();
+    for (const tag of tags) {
+        tagSuggestionStore.record(notebookUri, tag, originCellUri, timeoutSeconds);
+    }
+    refreshTagSuggestionStatusBar();
+}
+
+function originIndexForSuggestion(notebook: vscode.NotebookDocument, originCellUri: string): number | undefined {
+    for (const candidate of notebook.getCells()) {
+        if (candidate.document.uri.toString() === originCellUri) {
+            return candidate.index;
+        }
+    }
+    return undefined;
+}
+
+function suggestedTagsForCell(cell: vscode.NotebookCell): string[] {
+    const now = Date.now();
+    const notebookUri = cell.notebook.uri.toString();
+    const cellTags = getCellTags(cell);
+    const tags: string[] = [];
+    for (const suggestion of tagSuggestionStore.listActive(notebookUri, now)) {
+        const originIndex = originIndexForSuggestion(cell.notebook, suggestion.originCellUri);
+        if (
+            shouldShowTagSuggestion({
+                cellIndex: cell.index,
+                originIndex,
+                cellHasTag: cellTags.includes(suggestion.tag),
+                expiresAt: suggestion.expiresAt,
+                now,
+            })
+        ) {
+            tags.push(suggestion.tag);
+        }
+    }
+    return tags;
+}
+
+let cellTagStatusBarProvider: CellTagStatusBarProvider | undefined;
+let suggestionExpiryTimer: ReturnType<typeof setTimeout> | undefined;
+
+function refreshTagSuggestionStatusBar(): void {
+    cellTagStatusBarProvider?.refresh();
+    scheduleTagSuggestionExpiry();
+}
+
+function scheduleTagSuggestionExpiry(): void {
+    if (suggestionExpiryTimer) {
+        clearTimeout(suggestionExpiryTimer);
+        suggestionExpiryTimer = undefined;
+    }
+    const nextExpiry = tagSuggestionStore.nextExpiry();
+    if (nextExpiry === undefined) {
+        return;
+    }
+    const delay = Math.max(0, nextExpiry - Date.now());
+    suggestionExpiryTimer = setTimeout(() => {
+        suggestionExpiryTimer = undefined;
+        tagSuggestionStore.pruneExpired();
+        refreshTagSuggestionStatusBar();
+    }, delay);
 }
 
 export async function addTagsToMultipleCells(cells: vscode.NotebookCell[], tags: string[]) {
@@ -75,6 +155,17 @@ export async function addTagsToMultipleCells(cells: vscode.NotebookCell[], tags:
 }
 
 export class CellTagStatusBarProvider implements vscode.NotebookCellStatusBarItemProvider {
+    private readonly _onDidChange = new vscode.EventEmitter<void>();
+    readonly onDidChangeCellStatusBarItems = this._onDidChange.event;
+
+    refresh(): void {
+        this._onDidChange.fire();
+    }
+
+    dispose(): void {
+        this._onDidChange.dispose();
+    }
+
     provideCellStatusBarItems(cell: vscode.NotebookCell, token: vscode.CancellationToken): vscode.ProviderResult<vscode.NotebookCellStatusBarItem[]> {
         const items: vscode.NotebookCellStatusBarItem[] = [];
         const notebook = cell.notebook;
@@ -110,13 +201,42 @@ export class CellTagStatusBarProvider implements vscode.NotebookCellStatusBarIte
             alignment: vscode.NotebookCellStatusBarAlignment.Left
         });
 
+        for (const tag of suggestedTagsForCell(cell)) {
+            items.push({
+                text: suggestionChipText(tag),
+                tooltip: `Add suggested tag ${tag}`,
+                command: {
+                    title: `Add suggested tag ${tag}`,
+                    command: 'jupyter-cell-tags.applySuggestedTag',
+                    arguments: [cell, tag],
+                },
+                alignment: vscode.NotebookCellStatusBarAlignment.Left,
+                accessibilityInformation: { label: `Add suggested tag ${tag}` },
+            });
+        }
+
         return items;
     }
 }
 
 export function register(context: vscode.ExtensionContext) {
+    cellTagStatusBarProvider = new CellTagStatusBarProvider();
     context.subscriptions.push(
-        vscode.notebooks.registerNotebookCellStatusBarItemProvider('jupyter-notebook', new CellTagStatusBarProvider())
+        vscode.notebooks.registerNotebookCellStatusBarItemProvider('jupyter-notebook', cellTagStatusBarProvider),
+        cellTagStatusBarProvider,
+        vscode.workspace.onDidChangeConfiguration((event) => {
+            if (event.affectsConfiguration('jupyter-cell-tags.tagSuggestionTimeoutSeconds')) {
+                refreshTagSuggestionStatusBar();
+            }
+        }),
+        {
+            dispose: () => {
+                if (suggestionExpiryTimer) {
+                    clearTimeout(suggestionExpiryTimer);
+                    suggestionExpiryTimer = undefined;
+                }
+            },
+        }
     );
     context.subscriptions.push(
         vscode.commands.registerCommand('jupyter-cell-tags.removeTag',
@@ -198,6 +318,22 @@ export function register(context: vscode.ExtensionContext) {
                 //     disposables.forEach(d => d.dispose());
                 // }
 
+            }
+        )
+    );
+
+    context.subscriptions.push(
+        vscode.commands.registerCommand(
+            'jupyter-cell-tags.applySuggestedTag',
+            async (cellArg: vscode.NotebookCell | vscode.Uri | undefined, tag: string) => {
+                const cell = reviveCell(cellArg);
+                if (!cell || !tag) {
+                    return;
+                }
+                if (!suggestedTagsForCell(cell).includes(tag)) {
+                    return;
+                }
+                await addCellTag(cell, [tag]);
             }
         )
     );

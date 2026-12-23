@@ -5,7 +5,7 @@
 - **Language**: TypeScript (ES2022 target)
 - **Platform**: VS Code Extension API (^1.98.0)
 - **Runtime**: Node.js v23.9.0 (managed via nvm)
-- **Build System**: TypeScript Compiler (tsc)
+- **Build System**: TypeScript Compiler (tsc) for tests, esbuild for the extension bundle
 
 ## Key Dependencies
 
@@ -27,7 +27,7 @@
 # Set Node version (required before any other commands)
 nvm use v23.9.0
 
-# Compile TypeScript
+# Compile tests and the extension to out/, plus a development bundle in dist/
 npm run compile
 
 # Watch mode for development
@@ -65,4 +65,4 @@ The extension uses VS Code's Extension Host for debugging. Launch configuration 
 - Fixed profile: `--profile=PhoExtensionDev2025`
 - Pre-launch task: TypeScript compilation
 
-Entry point: `./out/extension.js` (compiled from `src/extension.ts`)
+Entry point: `./out/extension.js` (tsc in development; production esbuild bundle when packaging)

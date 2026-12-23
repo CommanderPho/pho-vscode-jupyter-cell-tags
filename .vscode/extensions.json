@@ -6,6 +6,7 @@
 		"benmcmorran.vscode-api-explorer",
 		"kavinrajasekaran.notebook-snapshots",
 		"olavovieiradecarvalho.notebook-mcp-server",
-		"hbenl.vscode-mocha-test-adapter"
+		"hbenl.vscode-mocha-test-adapter",
+		"connor4312.esbuild-problem-matchers"
 	]
 }

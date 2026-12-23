@@ -4,6 +4,7 @@ import * as path from 'path';
 import { DurableServerManager } from './DurableServerManager';
 import { DurableJupyterServerCollection } from './jupyterServerCollection';
 import { DurableKernelStatusMonitor } from './statusMonitor';
+import { makeNotebookKernelRobust, registerRobustKernelReconnect } from './makeRobust';
 import { isFeatureEnabled } from '../util/featureFlags';
 import { log } from '../util/logging';
 
@@ -31,7 +32,29 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 		false
 	);
 
-	void manager.initialize().then(() => monitor.refresh());
+	const robustDeps = {
+		context,
+		manager,
+		collection,
+		ensureCollection: async () => {
+			await collection.ensureRegistered();
+		},
+	};
+
+	let disposed = false;
+	context.subscriptions.push({
+		dispose: () => {
+			disposed = true;
+		},
+	});
+
+	void manager.initialize().then(() => {
+		if (disposed || !isFeatureEnabled('durableKernel')) {
+			return;
+		}
+		void monitor.refresh();
+		context.subscriptions.push(registerRobustKernelReconnect(robustDeps));
+	});
 
 	const autoRegister = () =>
 		vscode.workspace
@@ -224,8 +247,34 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 			});
 		}),
 
+		vscode.commands.registerCommand('jupyter-cell-tags.externalKernel.makeRobust', async () => {
+			if (disposed || !isFeatureEnabled('durableKernel')) {
+				return;
+			}
+			try {
+				await makeNotebookKernelRobust({
+					...robustDeps,
+					ensureCollection,
+				});
+				await monitor.refresh();
+			} catch (err) {
+				if (err instanceof vscode.CancellationError) {
+					return;
+				}
+				const detail = err instanceof Error ? err.message : String(err);
+				const choice = await vscode.window.showErrorMessage(
+					`Make Kernel Robust failed: ${detail}`,
+					'Show Log'
+				);
+				if (choice === 'Show Log') {
+					await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.showLog');
+				}
+			}
+		}),
+
 		vscode.commands.registerCommand('jupyter-cell-tags.externalKernel.statusMenu', async () => {
 			const items: (vscode.QuickPickItem & { action: string })[] = [
+				{ label: '$(shield) Make Kernel Robust', action: 'robust' },
 				{ label: '$(play) Start Durable Server', action: 'start' },
 				{ label: '$(plug) Connect to Existing URL…', action: 'connect' },
 				{
@@ -245,6 +294,9 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 				return;
 			}
 			switch (pick.action) {
+				case 'robust':
+					await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.makeRobust');
+					break;
 				case 'start':
 					await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.start');
 					break;

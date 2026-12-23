@@ -5,6 +5,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { TagPropertiesManager } from '../../tagProperties/tagPropertiesManager';
 import { getCellTags } from '../../helper';
+import { shouldShowTagSuggestion } from '../../cellTags/tagSuggestions';
 import {
 	EXISTING_TAG,
 	Fixture,
@@ -56,6 +57,38 @@ suite('Tag and metadata commands', () => {
 		stubs.stubCreateQuickPick('from-add-tag');
 		await vscode.commands.executeCommand('jupyter-cell-tags.addTag', cellAt(editor, Fixture.defineX));
 		await waitFor(() => getCellTags(cellAt(editor, Fixture.defineX)).includes('from-add-tag'));
+	});
+
+	test('applySuggestedTag adds a neighbor suggestion and ignores a cell 6 away', async () => {
+		selectCells(editor, Fixture.heading);
+		stubs.stubCreateQuickPick('suggest-me');
+		await vscode.commands.executeCommand('jupyter-cell-tags.addTag', cellAt(editor, Fixture.heading));
+		await waitFor(() => getCellTags(cellAt(editor, Fixture.heading)).includes('suggest-me'));
+
+		assert.strictEqual(
+			shouldShowTagSuggestion({
+				cellIndex: Fixture.useX,
+				originIndex: Fixture.heading,
+				cellHasTag: false,
+				expiresAt: Date.now() + 10_000,
+				now: Date.now(),
+			}),
+			false
+		);
+
+		await vscode.commands.executeCommand(
+			'jupyter-cell-tags.applySuggestedTag',
+			cellAt(editor, Fixture.useX),
+			'suggest-me'
+		);
+		assert.ok(!getCellTags(cellAt(editor, Fixture.useX)).includes('suggest-me'));
+
+		await vscode.commands.executeCommand(
+			'jupyter-cell-tags.applySuggestedTag',
+			cellAt(editor, Fixture.childHeading),
+			'suggest-me'
+		);
+		await waitFor(() => getCellTags(cellAt(editor, Fixture.childHeading)).includes('suggest-me'));
 	});
 
 	test('addTagsToSelectedCells tags every selected cell', async () => {
