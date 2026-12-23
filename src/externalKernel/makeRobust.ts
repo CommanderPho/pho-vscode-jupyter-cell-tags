@@ -109,6 +109,12 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 	if (!isFeatureEnabled('durableKernel')) {
 		return;
 	}
+	if (!vscode.workspace.isTrusted) {
+		vscode.window.showWarningMessage(
+			'Trust this workspace before using Make Kernel Robust. Jupyter blocks kernel access in untrusted workspaces.'
+		);
+		return;
+	}
 	const editor = vscode.window.activeNotebookEditor;
 	if (!editor || editor.notebook.notebookType !== 'jupyter-notebook') {
 		vscode.window.showWarningMessage('Open a Jupyter notebook first, then use Make Kernel Robust.');

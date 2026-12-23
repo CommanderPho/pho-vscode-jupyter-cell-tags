@@ -4,6 +4,7 @@ import * as path from 'path';
 import { DurableServerManager } from './DurableServerManager';
 import { DurableJupyterServerCollection } from './jupyterServerCollection';
 import { DurableKernelStatusMonitor } from './statusMonitor';
+import { isKernelAccessRevokedError } from './kernelAccess';
 import { makeNotebookKernelRobust, registerRobustKernelReconnect } from './makeRobust';
 import { isFeatureEnabled } from '../util/featureFlags';
 import { log } from '../util/logging';
@@ -259,6 +260,19 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 				await monitor.refresh();
 			} catch (err) {
 				if (err instanceof vscode.CancellationError) {
+					return;
+				}
+				if (isKernelAccessRevokedError(err)) {
+					const choice = await vscode.window.showErrorMessage(
+						'Make Kernel Robust needs Jupyter kernel access to save and restore variables. Allow this extension when Jupyter asks, or grant access in Manage Access To Jupyter Kernels.',
+						'Manage Access',
+						'Show Log'
+					);
+					if (choice === 'Manage Access') {
+						await vscode.commands.executeCommand('jupyter.manageAccessToKernels');
+					} else if (choice === 'Show Log') {
+						await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.showLog');
+					}
 					return;
 				}
 				const detail = err instanceof Error ? err.message : String(err);

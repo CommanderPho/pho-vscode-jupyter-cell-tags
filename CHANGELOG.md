@@ -6,7 +6,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## Unreleased
 
-- **Make Kernel Robust** converts a notebook already running on a normal VS Code kernel onto the durable Jupyter server. VS Code still kills the original local process, so restorable variables are checkpointed and restored on the durable kernel, then the notebook reconnects after restart. The command, toolbar entry, and reconnect path turn off with `features.durableKernel`.
+- **Make Kernel Robust** converts a notebook already running on a normal VS Code kernel onto the durable Jupyter server. VS Code still kills the original local process, so restorable variables are checkpointed and restored on the durable kernel, then the notebook reconnects after restart. The command, toolbar entry, and reconnect path turn off with `features.durableKernel`. If Jupyter blocks kernel API access, the command asks you to trust the workspace or grant access in **Jupyter: Manage Access To Jupyter Kernels**.
 - After a tag is added to a cell, neighboring cells (within 5) show a one-click `+?` suggestion for that tag for 10 seconds (`tagSuggestionTimeoutSeconds`). Applying a suggestion moves the origin cell and restarts the timeout.
 - Bundle the extension into a single `out/extension.js` file so the VSIX loads one JavaScript file instead of the unbundled `out/` tree.
 - Open matching cells from the active notebook in a read-only filtered tab (no outputs) with a criteria bar on top.

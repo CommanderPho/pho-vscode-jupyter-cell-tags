@@ -7,6 +7,10 @@ import {
 } from './robustMapping';
 import { parseLastJsonLine } from './jsonLine';
 import { formatRestoreSummary } from './restoreSummary';
+import {
+	isKernelAccessRevokedError,
+	KERNEL_ACCESS_REVOKED_MESSAGE,
+} from './kernelAccess';
 
 suite('robust kernel mapping helpers', () => {
 	const first: RobustKernelMapping = {
@@ -65,5 +69,13 @@ suite('robust kernel stdout helpers', () => {
 		);
 		assert.ok(summary.includes('Restored 2 name(s) with dill.'));
 		assert.ok(summary.includes('Could not restore: sock, gpu'));
+	});
+
+	test('detects Jupyter kernel API access revocation', () => {
+		const revoked = new Error('Access to Jupyter Kernel has been revoked');
+		revoked.name = 'vscode.jupyter.apiAccessRevoked';
+		assert.strictEqual(isKernelAccessRevokedError(revoked), true);
+		assert.strictEqual(isKernelAccessRevokedError(new Error(KERNEL_ACCESS_REVOKED_MESSAGE)), true);
+		assert.strictEqual(isKernelAccessRevokedError(new Error('Kernel is disposed')), false);
 	});
 });

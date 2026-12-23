@@ -37,7 +37,7 @@ This extension replaces the tags extension that ships with the [Jupyter extensio
 - **Git Modified Cells** lists cells changed vs HEAD (or a chosen commit) and can highlight them
 - **Dependency Chain** finds upstream Python cells required to run the current cell
 - **Notebook Cell Filter** collapses cells that do not match chosen criteria, or opens matching cells (without outputs) in a read-only tab
-- **Durable Jupyter** starts a local Jupyter server that survives Extension Host restart. **Make Kernel Robust** converts a notebook that is already running on a normal VS Code kernel: it saves restorable variables, switches the notebook onto the durable server, and reconnects after VS Code restarts
+- **Durable Jupyter** starts a local Jupyter server that survives Extension Host restart. **Make Kernel Robust** converts a notebook that is already running on a normal VS Code kernel: it saves restorable variables, switches the notebook onto the durable server, and reconnects after VS Code restarts. Jupyter may ask to grant this extension kernel access the first time; the workspace must be trusted.
 - Each of these can be turned on or off under **Features** in settings
 
 ### License

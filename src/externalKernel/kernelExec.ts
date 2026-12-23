@@ -1,8 +1,13 @@
 import * as vscode from 'vscode';
 import { Jupyter, Kernel } from '@vscode/jupyter-extension';
 import { parseLastJsonLine } from './jsonLine';
+import {
+	isKernelAccessRevokedError,
+	KERNEL_ACCESS_REVOKED_MESSAGE,
+} from './kernelAccess';
 
 export { parseLastJsonLine };
+export { isKernelAccessRevokedError, KERNEL_ACCESS_REVOKED_MESSAGE };
 
 const StdOutMimeType = vscode.NotebookCellOutputItem.stdout('').mime;
 const StdErrMimeType = vscode.NotebookCellOutputItem.stderr('').mime;
@@ -45,23 +50,68 @@ export async function executeKernelCode(
 	let stderr = '';
 	let errorText = '';
 	try {
-		for await (const output of kernel.executeCode(code, effectiveToken)) {
-			for (const item of output.items) {
-				const text = textDecoder.decode(item.data);
-				if (item.mime === ErrorMimeType) {
-					errorText += text + '\n';
-				} else if (item.mime === StdErrMimeType) {
-					stderr += text;
-				} else if (item.mime === StdOutMimeType || item.mime === 'text/plain') {
-					stdout += text;
-				} else {
-					stdout += text;
+		try {
+			await collectKernelOutput(kernel, code, effectiveToken, (chunk) => {
+				stdout += chunk.stdout;
+				stderr += chunk.stderr;
+				errorText += chunk.errorText;
+			});
+		} catch (err) {
+			if (!isKernelAccessRevokedError(err)) {
+				throw err;
+			}
+			// Jupyter caches a denied/cancelled grant on the Kernel wrapper.
+			// A later Allow clears that cache; retry once before surfacing the error.
+			await delay(300);
+			stdout = '';
+			stderr = '';
+			errorText = '';
+			try {
+				await collectKernelOutput(kernel, code, effectiveToken, (chunk) => {
+					stdout += chunk.stdout;
+					stderr += chunk.stderr;
+					errorText += chunk.errorText;
+				});
+			} catch (retryErr) {
+				if (isKernelAccessRevokedError(retryErr)) {
+					throw new Error(KERNEL_ACCESS_REVOKED_MESSAGE);
 				}
+				throw retryErr;
 			}
 		}
 		return { stdout, stderr, errorText };
 	} finally {
 		tokenSource?.dispose();
 	}
+}
+
+type KernelOutputChunk = {
+	stdout: string;
+	stderr: string;
+	errorText: string;
+};
+
+async function collectKernelOutput(
+	kernel: Kernel,
+	code: string,
+	token: vscode.CancellationToken,
+	onChunk: (chunk: KernelOutputChunk) => void
+): Promise<void> {
+	for await (const output of kernel.executeCode(code, token)) {
+		for (const item of output.items) {
+			const text = textDecoder.decode(item.data);
+			if (item.mime === ErrorMimeType) {
+				onChunk({ stdout: '', stderr: '', errorText: text + '\n' });
+			} else if (item.mime === StdErrMimeType) {
+				onChunk({ stdout: '', stderr: text, errorText: '' });
+			} else {
+				onChunk({ stdout: text, stderr: '', errorText: '' });
+			}
+		}
+	}
+}
+
+function delay(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
