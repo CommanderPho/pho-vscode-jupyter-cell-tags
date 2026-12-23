@@ -1362,17 +1362,12 @@
 				{
 					"command": "jupyter-cell-tags.externalKernel.selectKernel",
 					"group": "status@10",
-					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel && !jupyter-cell-tags.externalKernel.healthy"
+					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel && !jupyter-cell-tags.externalKernel.healthy && !jupyter-cell-tags.externalKernel.notebookHasKernel"
 				},
 				{
 					"command": "jupyter-cell-tags.externalKernel.statusMenu",
 					"group": "status@10",
-					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel && jupyter-cell-tags.externalKernel.healthy"
-				},
-				{
-					"command": "jupyter-cell-tags.externalKernel.makeRobust",
-					"group": "status@11",
-					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel"
+					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel && (jupyter-cell-tags.externalKernel.healthy || jupyter-cell-tags.externalKernel.notebookHasKernel)"
 				}
 			],
 			"notebook/cellGutter": [

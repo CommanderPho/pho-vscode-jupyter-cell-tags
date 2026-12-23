@@ -12,6 +12,23 @@ import {
 import { formatRestoreSummary } from './restoreSummary';
 import { startServerPythonKernel } from './durableServerApi';
 import { getNotebookKernel } from './kernelExec';
+
+export async function notebookKernelCanBeMadeRobust(
+	notebookUri: vscode.Uri,
+	extensionPath: string
+): Promise<boolean> {
+	const kernel = await getNotebookKernel(notebookUri);
+	if (!kernel) {
+		return false;
+	}
+	try {
+		const probe = await probeKernelNamespace(kernel, extensionPath);
+		return !probe.robust;
+	} catch {
+		// Kernel exists; conversion can probe again and report a precise error.
+		return true;
+	}
+}
 import {
 	findRobustMapping,
 	ROBUST_MAPPING_STATE_KEY,

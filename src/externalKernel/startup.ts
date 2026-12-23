@@ -5,7 +5,11 @@ import { DurableServerManager } from './DurableServerManager';
 import { DurableJupyterServerCollection } from './jupyterServerCollection';
 import { DurableKernelStatusMonitor } from './statusMonitor';
 import { isKernelAccessRevokedError } from './kernelAccess';
-import { makeNotebookKernelRobust, registerRobustKernelReconnect } from './makeRobust';
+import {
+	makeNotebookKernelRobust,
+	notebookKernelCanBeMadeRobust,
+	registerRobustKernelReconnect,
+} from './makeRobust';
 import { isFeatureEnabled } from '../util/featureFlags';
 import { log } from '../util/logging';
 
@@ -287,8 +291,15 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 		}),
 
 		vscode.commands.registerCommand('jupyter-cell-tags.externalKernel.statusMenu', async () => {
-			const items: (vscode.QuickPickItem & { action: string })[] = [
-				{ label: '$(shield) Make Kernel Robust', action: 'robust' },
+			const items: (vscode.QuickPickItem & { action: string })[] = [];
+			const editor = vscode.window.activeNotebookEditor;
+			if (
+				editor?.notebook.notebookType === 'jupyter-notebook' &&
+				(await notebookKernelCanBeMadeRobust(editor.notebook.uri, context.extensionPath))
+			) {
+				items.push({ label: '$(shield) Make Kernel Robust', action: 'robust' });
+			}
+			items.push(
 				{ label: '$(play) Start Durable Server', action: 'start' },
 				{ label: '$(plug) Connect to Existing URL…', action: 'connect' },
 				{
@@ -298,8 +309,8 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 				},
 				{ label: '$(copy) Copy Server URL', action: 'copy' },
 				{ label: '$(output) Show Log', action: 'log' },
-				{ label: '$(vm) Select Kernel…', action: 'select' },
-			];
+				{ label: '$(vm) Select Kernel…', action: 'select' }
+			);
 			const pick = await vscode.window.showQuickPick(items, {
 				title: 'Durable Jupyter',
 				placeHolder: 'Choose an action',
