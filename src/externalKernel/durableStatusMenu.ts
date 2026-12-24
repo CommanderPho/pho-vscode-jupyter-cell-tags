@@ -16,6 +16,18 @@ export interface DurableStatusMenuState {
 	hasAnyServer: boolean;
 }
 
+export function durableStatusMenuStateFromSnapshot(snapshot: {
+	menu: DurableStatusMenuState;
+}): DurableStatusMenuState {
+	return {
+		hasNotebook: snapshot.menu.hasNotebook,
+		canMakeRobust: snapshot.menu.canMakeRobust,
+		hasManagedServer: snapshot.menu.hasManagedServer,
+		managedHealthy: snapshot.menu.managedHealthy,
+		hasAnyServer: snapshot.menu.hasAnyServer,
+	};
+}
+
 export interface DurableStatusMenuItem {
 	label: string;
 	action: DurableStatusMenuAction;

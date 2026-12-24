@@ -6,6 +6,7 @@ import * as net from 'net';
 import * as path from 'path';
 import { spawn, ChildProcess } from 'child_process';
 import { log } from '../util/logging';
+import { durableLog } from './durableLog';
 
 const GLOBAL_STATE_KEY = 'externalKernel.durableServer';
 const CONNECTED_STATE_KEY = 'externalKernel.connectedServers';
@@ -72,7 +73,7 @@ export class DurableServerManager implements vscode.Disposable {
 	}
 
 	private append(line: string): void {
-		this.output.appendLine(line);
+		durableLog(this.output, line);
 		log(`[DurableJupyter] ${line}`);
 	}
 

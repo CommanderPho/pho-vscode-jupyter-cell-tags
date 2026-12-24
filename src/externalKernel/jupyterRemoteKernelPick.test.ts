@@ -1,5 +1,10 @@
 import * as assert from 'assert';
-import { pickHiddenJupyterQuickPickItem } from './jupyterRemoteKernelPick';
+import {
+	formatHiddenQuickPickItems,
+	HIDDEN_PICK_WAIT_MS,
+	hiddenPickerTimedOut,
+	pickHiddenJupyterQuickPickItem,
+} from './jupyterRemoteKernelPick';
 
 const python3 = {
 	name: 'python3',
@@ -57,5 +62,20 @@ suite('hidden Jupyter durable kernel picker matching', () => {
 			'Durable :59702'
 		);
 		assert.strictEqual(picked, undefined);
+	});
+
+	test('times out unmatched hidden picker waits instead of hanging', () => {
+		assert.strictEqual(hiddenPickerTimedOut(1000, 1000 + HIDDEN_PICK_WAIT_MS - 1), false);
+		assert.strictEqual(hiddenPickerTimedOut(1000, 1000 + HIDDEN_PICK_WAIT_MS), true);
+	});
+
+	test('formats hidden picker rows for durable logging', () => {
+		assert.strictEqual(
+			formatHiddenQuickPickItems([
+				{ label: 'Durable :51788' },
+				{ label: 'Python 3 (ipykernel)', description: 'python3' },
+			]),
+			'Durable :51788; Python 3 (ipykernel) | python3'
+		);
 	});
 });

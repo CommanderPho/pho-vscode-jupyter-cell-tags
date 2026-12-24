@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import {
 	buildDurableStatusMenuItems,
 	durableManagedServerNeedsStart,
+	durableStatusMenuStateFromSnapshot,
 	DurableStatusMenuState,
 } from './durableStatusMenu';
 
@@ -81,5 +82,21 @@ suite('durable status menu items', () => {
 		});
 		assert.ok(!withoutNotebook.includes('$(shield) Make Kernel Robust'));
 		assert.ok(!withoutNotebook.includes('$(vm) Select Kernel…'));
+	});
+
+	test('hides Make Kernel Robust when snapshot flags say the notebook is already durable', () => {
+		const items = buildDurableStatusMenuItems(
+			durableStatusMenuStateFromSnapshot({
+				menu: {
+					hasNotebook: true,
+					canMakeRobust: false,
+					hasManagedServer: true,
+					managedHealthy: true,
+					hasAnyServer: true,
+				},
+			})
+		).map((item) => item.label);
+		assert.ok(!items.includes('$(shield) Make Kernel Robust'));
+		assert.ok(items.includes('$(debug-stop) Stop Managed Server'));
 	});
 });

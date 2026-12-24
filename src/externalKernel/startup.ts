@@ -4,18 +4,19 @@ import * as path from 'path';
 import { DurableServerManager } from './DurableServerManager';
 import { DurableJupyterServerCollection } from './jupyterServerCollection';
 import { DurableKernelStatusMonitor } from './statusMonitor';
+import { DurableRuntime } from './durableRuntime';
 import { selectDurableNotebookKernel } from './selectDurableKernel';
 import { ensureDurableKernelForFirstRun } from './attachDurableKernel';
 import { setDurablePreExecuteHook } from './durablePreExecute';
-import { buildDurableStatusMenuItems } from './durableStatusMenu';
+import {
+	buildDurableStatusMenuItems,
+	durableStatusMenuStateFromSnapshot,
+} from './durableStatusMenu';
 import { throwIfCancelled, withDurableKernelProgress } from './durableProgress';
 import { isKernelAccessRevokedError } from './kernelAccess';
+import { durableLog, durableLogError } from './durableLog';
 import { robustLogError } from './robustLog';
-import {
-	makeNotebookKernelRobust,
-	notebookKernelCanBeMadeRobust,
-	registerRobustKernelReconnect,
-} from './makeRobust';
+import { makeNotebookKernelRobust, registerRobustKernelReconnect } from './makeRobust';
 import { isFeatureEnabled } from '../util/featureFlags';
 import { log } from '../util/logging';
 
@@ -26,10 +27,11 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 	}
 
 	const manager = new DurableServerManager(context);
+	const runtime = new DurableRuntime(manager);
 	const collection = new DurableJupyterServerCollection(manager);
-	const monitor = new DurableKernelStatusMonitor(manager);
+	const monitor = new DurableKernelStatusMonitor(runtime);
 
-	context.subscriptions.push(manager, collection, monitor, manager.outputChannel);
+	context.subscriptions.push(manager, runtime, collection, monitor, manager.outputChannel);
 
 	// Red Select toolbar until durable server health probes as up.
 	void vscode.commands.executeCommand(
@@ -62,6 +64,7 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 		context,
 		manager,
 		collection,
+		runtime,
 		ensureCollection: async () => {
 			await collection.ensureRegistered();
 		},
@@ -94,7 +97,7 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 		try {
 			await collection.ensureRegistered();
 		} catch (err) {
-			log(`[DurableJupyter] Failed to register server collection: ${err}`);
+			durableLogError(manager.outputChannel, 'Failed to register server collection', err);
 			throw err;
 		}
 	};
@@ -118,10 +121,10 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 	const prepareFirstRun = async (notebook: vscode.NotebookDocument) => {
 		try {
 			await ensureCollection();
-			await ensureDurableKernelForFirstRun(notebook, manager);
+			await ensureDurableKernelForFirstRun(notebook, manager, runtime);
 			await monitor.refresh();
 		} catch (err) {
-			robustLogError(manager.outputChannel, 'Could not attach durable kernel before first run', err);
+			durableLogError(manager.outputChannel, 'Could not attach durable kernel before first run', err);
 			throw err;
 		}
 	};
@@ -197,6 +200,7 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 		vscode.commands.registerCommand('jupyter-cell-tags.externalKernel.start', async () => {
 			try {
 				await ensureCollection();
+				runtime.setStarting(true);
 				const record = await vscode.window.withProgress(
 					{
 						location: vscode.ProgressLocation.Notification,
@@ -205,11 +209,13 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 					},
 					async (_p, token) => manager.startManaged(token)
 				);
+				runtime.setStarting(false);
 				vscode.window.showInformationMessage(
 					`Durable Jupyter ready at ${record.baseUrl} — Select Kernel → Durable Jupyter to connect.`
 				);
 				await monitor.refresh();
 			} catch (err) {
+				runtime.setStarting(false);
 				if (err instanceof vscode.CancellationError) {
 					return;
 				}
@@ -282,6 +288,8 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 		vscode.commands.registerCommand('jupyter-cell-tags.externalKernel.showLog', async () => {
 			manager.outputChannel.show(true);
 			manager.outputChannel.appendLine('——— Durable Jupyter / Make Kernel Robust log ———');
+			const snapshot = await runtime.refresh();
+			durableLog(manager.outputChannel, `show log snapshot ${JSON.stringify(snapshot.menu)}`);
 			const logPath =
 				manager.managedServer?.logPath ||
 				// Fall back to newest durable-jupyter-*.log in globalStorage after a failed start
@@ -323,12 +331,15 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 						if (!manager.managedServer && manager.getServers().length === 0) {
 							progress.report({ message: 'Starting durable Jupyter server…' });
 							try {
+								runtime.setStarting(true);
 								await manager.startManaged(token);
 							} catch (err) {
 								if (err instanceof vscode.CancellationError) {
 									throw err;
 								}
 								startError = err;
+							} finally {
+								runtime.setStarting(false);
 							}
 						}
 					},
@@ -355,7 +366,8 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 			}
 
 			try {
-				await selectDurableNotebookKernel(editor, manager);
+				await selectDurableNotebookKernel(editor, manager, runtime);
+				await monitor.refresh();
 			} catch (err) {
 				if (err instanceof vscode.CancellationError) {
 					return;
@@ -416,37 +428,25 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 	);
 
 	async function openDurableStatusMenu(): Promise<void> {
-		const editor = vscode.window.activeNotebookEditor;
-		const hasNotebook = editor?.notebook.notebookType === 'jupyter-notebook';
-		let canMakeRobust = false;
 		await vscode.window.withProgress(
 			{
 				location: vscode.ProgressLocation.Window,
 				title: 'Durable Jupyter',
 			},
 			async () => {
-				await manager.refreshHealth();
-				if (hasNotebook && editor) {
-					canMakeRobust = await notebookKernelCanBeMadeRobust(
-						editor.notebook.uri,
-						context.extensionPath
-					);
-				}
+				await runtime.refresh();
 			}
 		);
 		await monitor.refresh();
 
-		const managed = manager.managedServer;
-		const items = buildDurableStatusMenuItems({
-			hasNotebook: !!hasNotebook,
-			canMakeRobust,
-			hasManagedServer: !!managed,
-			managedHealthy: !!managed && manager.getHealth(managed.id) === 'up',
-			hasAnyServer: manager.getServers().length > 0,
-		});
+		const snapshot = runtime.snapshot;
+		durableLog(manager.outputChannel, `menu ${snapshot.notebook.state} makeRobust=${snapshot.menu.canMakeRobust}`);
+		const items = buildDurableStatusMenuItems(durableStatusMenuStateFromSnapshot(snapshot));
 		const pick = await vscode.window.showQuickPick(items, {
 			title: 'Durable Jupyter',
-			placeHolder: 'Choose an action',
+			placeHolder: snapshot.durableReady
+				? 'Notebook kernel is durable'
+				: 'Choose an action',
 		});
 		if (!pick) {
 			return;
@@ -476,6 +476,7 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 		}
 	}
 
+	durableLog(manager.outputChannel, 'External kernel feature activated');
 	log('[DurableJupyter] External kernel feature activated');
 	return manager;
 }

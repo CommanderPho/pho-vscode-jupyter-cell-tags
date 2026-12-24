@@ -1,11 +1,39 @@
 import { JupyterKernelSpecInfo } from './durableServerApi';
 
+export const HIDDEN_PICK_WAIT_MS = 8000;
+
 export type HiddenQuickPickItem = {
 	label: string;
 	description?: string;
 	detail?: string;
 	kind?: number;
 };
+
+export function hiddenPickerTimedOut(
+	startedAt: number,
+	now: number,
+	waitMs: number = HIDDEN_PICK_WAIT_MS
+): boolean {
+	return now - startedAt >= waitMs;
+}
+
+export function formatHiddenQuickPickItems(items: readonly HiddenQuickPickItem[]): string {
+	if (items.length === 0) {
+		return '(none)';
+	}
+	return items
+		.map((item) => {
+			const parts = [item.label || '(blank)'];
+			if (item.description) {
+				parts.push(item.description);
+			}
+			if (item.detail) {
+				parts.push(item.detail);
+			}
+			return parts.join(' | ');
+		})
+		.join('; ');
+}
 
 const COMMAND_LABELS = [
 	'start durable server',

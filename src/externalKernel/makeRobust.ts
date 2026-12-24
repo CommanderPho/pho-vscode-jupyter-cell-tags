@@ -14,6 +14,7 @@ import { listServerSessions } from './durableServerApi';
 import { notebookServerRelativePath } from './durableSessionMatch';
 import { getNotebookKernel } from './kernelExec';
 import { selectDurableNotebookKernel } from './selectDurableKernel';
+import { DurableRuntime } from './durableRuntime';
 import {
 	findRobustMapping,
 	ROBUST_MAPPING_STATE_KEY,
@@ -46,6 +47,7 @@ export type MakeRobustDeps = {
 	context: vscode.ExtensionContext;
 	manager: DurableServerManager;
 	collection: DurableJupyterServerCollection;
+	runtime: DurableRuntime;
 	ensureCollection: () => Promise<void>;
 };
 
@@ -139,9 +141,10 @@ function delay(ms: number): Promise<void> {
 
 async function selectDurableKernel(
 	editor: vscode.NotebookEditor,
-	manager: DurableServerManager
+	manager: DurableServerManager,
+	runtime: DurableRuntime
 ): Promise<void> {
-	await selectDurableNotebookKernel(editor, manager);
+	await selectDurableNotebookKernel(editor, manager, runtime);
 }
 
 export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<void> {
@@ -239,7 +242,7 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 	robustLog(sink, `Durable server ${record.baseUrl} id=${record.id}`);
 
 	robustLog(sink, 'Attaching the notebook kernel already shown in the kernel dropdown');
-	await selectDurableKernel(editor, deps.manager);
+	await selectDurableKernel(editor, deps.manager, deps.runtime);
 	const sessions = await listServerSessions(record);
 	const relative = notebookServerRelativePath(
 		editor.notebook.uri.fsPath,
@@ -386,7 +389,7 @@ async function reconnectNotebookIfMapped(
 		return;
 	}
 	try {
-		await selectDurableKernel(targetEditor, deps.manager);
+		await selectDurableKernel(targetEditor, deps.manager, deps.runtime);
 	} catch (err) {
 		if (err instanceof vscode.CancellationError) {
 			return;
