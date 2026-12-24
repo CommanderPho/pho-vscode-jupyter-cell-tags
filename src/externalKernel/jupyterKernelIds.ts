@@ -41,7 +41,7 @@ function jupyterSpecPath(executable: string): string {
 	return path.normalize(normalized);
 }
 
-function kernelIdSuffix(spec: JupyterKernelSpecInfo): string {
+function kernelIdSuffixes(spec: JupyterKernelSpecInfo): string[] {
 	const language = spec.language.toLowerCase();
 	const isPython =
 		language === 'python' ||
@@ -52,7 +52,10 @@ function kernelIdSuffix(spec: JupyterKernelSpecInfo): string {
 		.toLowerCase();
 	const specPath = jupyterSpecPath(spec.executable);
 	// Jupyter: `${serverId}.${spec.id || ''}.${specName}.${specPath}.${interpreterPath}.${args}`
-	return `..${spec.name}.${specPath}..${args}`;
+	// Remote specs commonly use `.\\` on Windows and `.` elsewhere when the
+	// kernelspec executable is just `python`.
+	const interpreters = process.platform === 'win32' ? ['.\\', '.', ''] : ['.', ''];
+	return interpreters.map((interpreter) => `..${spec.name}.${specPath}.${interpreter}.${args}`);
 }
 
 /** Candidate VS Code notebook controller ids for a kernelspec on our durable server. */
@@ -62,12 +65,14 @@ export function durableControllerIds(
 	spec: JupyterKernelSpecInfo,
 	extensionId: string = THIS_EXTENSION_ID
 ): string[] {
-	const suffix = kernelIdSuffix(spec);
+	const suffixes = kernelIdSuffixes(spec);
 	const extensionIds = [...new Set([extensionId, 'unknown'])];
 	const ids: string[] = [];
 	for (const id of extensionIds) {
 		const remoteUri = durableRemoteServerUri(collectionId, serverHandle, id);
-		ids.push(`${remoteUri}${suffix}`, `${sha256Hex(remoteUri)}${suffix}`);
+		for (const suffix of suffixes) {
+			ids.push(`${remoteUri}${suffix}`, `${sha256Hex(remoteUri)}${suffix}`);
+		}
 	}
 	return [...new Set(ids)];
 }

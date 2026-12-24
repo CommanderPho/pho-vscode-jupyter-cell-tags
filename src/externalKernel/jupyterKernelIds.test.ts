@@ -22,12 +22,13 @@ suite('durable Jupyter controller ids', () => {
 			executable: 'python',
 		});
 		const uri = durableRemoteServerUri('jupyter-cell-tags.durable', 'durable-managed');
+		const interpreter = process.platform === 'win32' ? '.\\' : '.';
 		assert.ok(
-			ids.includes(`${uri}..python3.python..-m#ipykernel_launcher`),
+			ids.includes(`${uri}..python3.python.${interpreter}.-m#ipykernel_launcher`),
 			`missing URI id in ${JSON.stringify(ids)}`
 		);
 		assert.ok(
-			ids.includes(`${sha256Hex(uri)}..python3.python..-m#ipykernel_launcher`),
+			ids.includes(`${sha256Hex(uri)}..python3.python.${interpreter}.-m#ipykernel_launcher`),
 			`missing hashed id in ${JSON.stringify(ids)}`
 		);
 		const unknownUri = durableRemoteServerUri(
@@ -36,7 +37,7 @@ suite('durable Jupyter controller ids', () => {
 			'unknown'
 		);
 		assert.ok(
-			ids.includes(`${sha256Hex(unknownUri)}..python3.python..-m#ipykernel_launcher`),
+			ids.includes(`${sha256Hex(unknownUri)}..python3.python.${interpreter}.-m#ipykernel_launcher`),
 			`missing unknown-caller hashed id in ${JSON.stringify(ids)}`
 		);
 	});

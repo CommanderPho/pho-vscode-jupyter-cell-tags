@@ -30,8 +30,16 @@ function isCommandItem(item: HiddenQuickPickItem): boolean {
 function matchesKernelDisplay(item: HiddenQuickPickItem, spec: JupyterKernelSpecInfo): boolean {
 	const label = normalize(item.label);
 	const description = normalize(item.description);
+	const detail = normalize(item.detail);
 	const display = normalize(spec.displayName);
-	return !!display && (label === display || label.includes(display) || description === display);
+	return (
+		!!display &&
+		(label === display ||
+			label.includes(display) ||
+			description === display ||
+			description.includes(display) ||
+			detail.includes(display))
+	);
 }
 
 function matchesKernelName(item: HiddenQuickPickItem, spec: JupyterKernelSpecInfo): boolean {

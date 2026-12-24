@@ -88,13 +88,21 @@ async function withHiddenJupyterQuickPicks<T>(
 	serverLabel: string,
 	fn: () => Thenable<T>
 ): Promise<T> {
-	const original = vscode.window.createQuickPick;
+	const originalCreate = vscode.window.createQuickPick;
+	const originalShow = vscode.window.showQuickPick;
 	vscode.window.createQuickPick = <TItem extends vscode.QuickPickItem>() =>
 		createAutoQuickPick<TItem>(spec, serverLabel);
+	vscode.window.showQuickPick = (async (
+		items: readonly vscode.QuickPickItem[] | Thenable<readonly vscode.QuickPickItem[]>
+	) => {
+		const resolved = await items;
+		return pickHiddenJupyterQuickPickItem(resolved, spec, serverLabel);
+	}) as unknown as typeof vscode.window.showQuickPick;
 	try {
 		return await fn();
 	} finally {
-		vscode.window.createQuickPick = original;
+		vscode.window.createQuickPick = originalCreate;
+		vscode.window.showQuickPick = originalShow;
 	}
 }
 

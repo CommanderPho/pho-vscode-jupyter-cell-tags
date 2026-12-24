@@ -1,20 +1,17 @@
 import * as vscode from 'vscode';
 import { DurableServerManager, DurableServerRecord } from './DurableServerManager';
 import {
-	createServerSession,
 	JupyterKernelSpecInfo,
 	listServerKernelSpecs,
 	listServerSessions,
 } from './durableServerApi';
-import { notebookHasDurableServerSession, notebookServerRelativePath } from './durableSessionMatch';
+import { notebookHasDurableServerSession } from './durableSessionMatch';
 import {
 	DisplayedNotebookKernel,
 	matchDisplayedKernelToDurableSpec,
 } from './matchDurableSpec';
 import { notebookHasBeenRun } from './notebookRunState';
 import { selectDurableKernelThroughJupyter } from './jupyterRemoteKernelSelect';
-import { durableControllerIds, JUPYTER_EXTENSION_ID } from './jupyterKernelIds';
-import { DURABLE_COLLECTION_ID } from './jupyterServerCollection';
 import { getNotebookKernel } from './kernelExec';
 import { robustLog, robustLogError } from './robustLog';
 import { throwIfCancelled } from './durableProgress';
@@ -34,12 +31,22 @@ export function displayedKernelFromNotebook(notebook: vscode.NotebookDocument): 
 		| {
 				kernelspec?: { name?: string; display_name?: string; language?: string };
 				language_info?: { name?: string };
+				custom?: {
+					kernelspec?: { name?: string; display_name?: string; language?: string };
+					metadata?: {
+						kernelspec?: { name?: string; display_name?: string; language?: string };
+						language_info?: { name?: string };
+					};
+				};
 		  }
 		| undefined;
+	const kernelspec =
+		metadata?.kernelspec ?? metadata?.custom?.metadata?.kernelspec ?? metadata?.custom?.kernelspec;
+	const languageInfo = metadata?.language_info ?? metadata?.custom?.metadata?.language_info;
 	return {
-		name: metadata?.kernelspec?.name,
-		displayName: metadata?.kernelspec?.display_name,
-		language: metadata?.kernelspec?.language || metadata?.language_info?.name || 'python',
+		name: kernelspec?.name,
+		displayName: kernelspec?.display_name,
+		language: kernelspec?.language || languageInfo?.name || 'python',
 	};
 }
 
@@ -75,20 +82,27 @@ async function waitForDurableSession(
 	return notebookIsOnDurableServer(notebook, record);
 }
 
-async function selectController(
-	editor: vscode.NotebookEditor,
-	id: string,
-	sink: vscode.OutputChannel
-): Promise<void> {
-	const ok = await vscode.commands.executeCommand('notebook.selectKernel', {
-		notebookEditor: editor,
-		id,
-		extension: JUPYTER_EXTENSION_ID,
-	});
-	robustLog(sink, `notebook.selectKernel ${id} -> ${String(ok)}`);
-}
+const attachInFlight = new Map<string, Promise<JupyterKernelSpecInfo>>();
 
 export async function attachDisplayedKernelToDurableServer(
+	editor: vscode.NotebookEditor,
+	manager: DurableServerManager,
+	options?: { token?: vscode.CancellationToken; startIfNeeded?: boolean }
+): Promise<JupyterKernelSpecInfo> {
+	const key = editor.notebook.uri.toString();
+	const existing = attachInFlight.get(key);
+	if (existing) {
+		robustLog(manager.outputChannel, `Durable attach already in progress for ${key}`);
+		return existing;
+	}
+	const pending = attachDisplayedKernelToDurableServerOnce(editor, manager, options).finally(() => {
+		attachInFlight.delete(key);
+	});
+	attachInFlight.set(key, pending);
+	return pending;
+}
+
+async function attachDisplayedKernelToDurableServerOnce(
 	editor: vscode.NotebookEditor,
 	manager: DurableServerManager,
 	options?: { token?: vscode.CancellationToken; startIfNeeded?: boolean }
@@ -131,39 +145,16 @@ export async function attachDisplayedKernelToDurableServer(
 		preserveFocus: false,
 	});
 
-	for (const id of durableControllerIds(DURABLE_COLLECTION_ID, record.id, chosen)) {
-		throwIfCancelled(options?.token);
-		try {
-			await selectController(editor, id, sink);
-			if (await waitForDurableSession(editor.notebook, record, options?.token)) {
-				robustLog(sink, `Durable session attached with controller ${id}`);
-				return chosen;
-			}
-		} catch (err) {
-			if (err instanceof vscode.CancellationError) {
-				throw err;
-			}
-			robustLogError(sink, `Direct attach ${id} failed`, err);
-		}
-	}
-
+	// Guessed controller ids return false and open the Jupyter kernel picker.
+	// Ask Jupyter for the registered controller, then select that exact id.
 	robustLog(sink, `Registering ${chosen.displayName} with Jupyter`);
-	await selectDurableKernelThroughJupyter(editor, record, chosen, options?.token, sink);
-	if (await waitForDurableSession(editor.notebook, record, options?.token)) {
-		robustLog(sink, `Durable session attached through Jupyter collection`);
+	if (await selectDurableKernelThroughJupyter(editor, record, chosen, options?.token, sink)) {
+		robustLog(sink, `Durable kernel attached through Jupyter collection`);
 		return chosen;
 	}
 
-	const relativePath = notebookServerRelativePath(editor.notebook.uri.fsPath, serverRoots());
-	robustLog(sink, `Creating durable session ${relativePath} with kernel ${chosen.name}`);
-	try {
-		await createServerSession(record, relativePath, chosen.name);
-	} catch (err) {
-		robustLogError(sink, 'Could not create durable session', err);
-	}
-	await selectDurableKernelThroughJupyter(editor, record, chosen, options?.token, sink);
 	if (await waitForDurableSession(editor.notebook, record, options?.token)) {
-		robustLog(sink, `Durable session attached after creating the server session`);
+		robustLog(sink, `Durable session appeared after attach retries`);
 		return chosen;
 	}
 

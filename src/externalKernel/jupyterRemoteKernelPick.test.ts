@@ -35,6 +35,18 @@ suite('hidden Jupyter durable kernel picker matching', () => {
 		assert.strictEqual(picked?.label, 'ipython');
 	});
 
+	test('picks Python 3 (ipykernel) from the Jupyter kernel list', () => {
+		const picked = pickHiddenJupyterQuickPickItem(
+			[
+				{ label: 'Python 3 (ipykernel)' },
+				{ label: 'R', description: 'ir' },
+			],
+			{ ...python3, displayName: 'Python 3 (ipykernel)', name: 'python3' },
+			'Durable :62780'
+		);
+		assert.strictEqual(picked?.label, 'Python 3 (ipykernel)');
+	});
+
 	test('does not guess when several unmatched kernels are listed', () => {
 		const picked = pickHiddenJupyterQuickPickItem(
 			[
