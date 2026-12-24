@@ -30,5 +30,14 @@ suite('durable Jupyter controller ids', () => {
 			ids.includes(`${sha256Hex(uri)}..python3.python..-m#ipykernel_launcher`),
 			`missing hashed id in ${JSON.stringify(ids)}`
 		);
+		const unknownUri = durableRemoteServerUri(
+			'jupyter-cell-tags.durable',
+			'durable-managed',
+			'unknown'
+		);
+		assert.ok(
+			ids.includes(`${sha256Hex(unknownUri)}..python3.python..-m#ipykernel_launcher`),
+			`missing unknown-caller hashed id in ${JSON.stringify(ids)}`
+		);
 	});
 });

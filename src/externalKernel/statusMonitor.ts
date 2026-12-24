@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import { Jupyter, Kernel } from '@vscode/jupyter-extension';
 import { DurableServerManager } from './DurableServerManager';
+import { listServerSessions } from './durableServerApi';
+import { notebookHasDurableServerSession } from './durableSessionMatch';
 
 export class DurableKernelStatusMonitor implements vscode.Disposable {
 	private readonly statusBar: vscode.StatusBarItem;
@@ -52,6 +54,8 @@ export class DurableKernelStatusMonitor implements vscode.Disposable {
 		this.ensurePolling();
 		const kernelLabel = await this.resolveKernelStatusLabel();
 		await this.syncNotebookHasKernelContext(!!this.attachedKernel);
+		const notebookDurableKernel = await this.resolveNotebookDurableKernel();
+		await this.syncNotebookDurableKernelContext(notebookDurableKernel);
 
 		const servers = this.manager.getServers();
 		if (servers.length === 0) {
@@ -68,13 +72,21 @@ export class DurableKernelStatusMonitor implements vscode.Disposable {
 		await this.syncHealthyContext(healthy);
 
 		const portPart = `:${primary.port}`;
-		const healthIcon =
-			healthy ? '$(server-environment)' : health === 'down' ? '$(error)' : '$(question)';
+		const healthIcon = notebookDurableKernel
+			? '$(server-environment)'
+			: healthy
+				? '$(circle-filled)'
+				: health === 'down'
+					? '$(error)'
+					: '$(question)';
 		const suffix = kernelLabel ? ` ${kernelLabel}` : healthy ? '' : ` ${health}`;
 
 		this.statusBar.text = `${healthIcon} Durable ${portPart}${suffix}`;
-		if (healthy) {
+		if (notebookDurableKernel) {
 			this.statusBar.color = new vscode.ThemeColor('charts.green');
+			this.statusBar.backgroundColor = undefined;
+		} else if (healthy) {
+			this.statusBar.color = new vscode.ThemeColor('charts.yellow');
 			this.statusBar.backgroundColor = undefined;
 		} else {
 			this.statusBar.color = new vscode.ThemeColor('errorForeground');
@@ -86,13 +98,47 @@ export class DurableKernelStatusMonitor implements vscode.Disposable {
 				? `Managed process${primary.pid ? ` pid ${primary.pid}` : ''}`
 				: 'Connected (external; Stop will not kill process)',
 			`Health: ${health}`,
+			notebookDurableKernel
+				? 'Notebook kernel: durable'
+				: 'Notebook kernel: not on the durable server',
 		];
 		if (kernelLabel) {
-			lines.push(`Notebook kernel: ${kernelLabel}`);
+			lines.push(`Kernel status: ${kernelLabel}`);
 		}
-		lines.push('Click for Start / Stop / Connect / Copy URL / Show log');
+		lines.push('Click for durable Jupyter actions');
 		this.statusBar.tooltip = lines.join('\n');
+		this.statusBar.command = notebookDurableKernel
+			? 'jupyter-cell-tags.externalKernel.statusMenu'
+			: 'jupyter-cell-tags.externalKernel.statusMenuReady';
 		this.statusBar.show();
+	}
+
+	private async resolveNotebookDurableKernel(): Promise<boolean> {
+		const editor = vscode.window.activeNotebookEditor;
+		if (!editor || !this.attachedKernel) {
+			return false;
+		}
+		const notebookPath = editor.notebook.uri.fsPath;
+		if (!notebookPath) {
+			return false;
+		}
+		const roots = [
+			...(vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath),
+		];
+		for (const server of this.manager.getServers()) {
+			if (this.manager.getHealth(server.id) !== 'up') {
+				continue;
+			}
+			try {
+				const sessions = await listServerSessions(server);
+				if (notebookHasDurableServerSession(notebookPath, sessions, roots)) {
+					return true;
+				}
+			} catch {
+				// Server may not expose sessions yet; keep looking.
+			}
+		}
+		return false;
 	}
 
 	private async syncNotebookHasKernelContext(hasKernel: boolean): Promise<void> {
@@ -103,7 +149,15 @@ export class DurableKernelStatusMonitor implements vscode.Disposable {
 		);
 	}
 
-	/** Drives toolbar Select (red) ↔ Durable (green); matches status-bar health coloring. */
+	private async syncNotebookDurableKernelContext(durable: boolean): Promise<void> {
+		await vscode.commands.executeCommand(
+			'setContext',
+			'jupyter-cell-tags.externalKernel.notebookDurableKernel',
+			durable
+		);
+	}
+
+	/** Server health for Start/Stop menus; not the notebook durable-kernel green state. */
 	private async syncHealthyContext(healthy: boolean): Promise<void> {
 		await vscode.commands.executeCommand(
 			'setContext',
@@ -170,6 +224,7 @@ export class DurableKernelStatusMonitor implements vscode.Disposable {
 		this.detachKernelListener();
 		void this.syncHealthyContext(false);
 		void this.syncNotebookHasKernelContext(false);
+		void this.syncNotebookDurableKernelContext(false);
 		for (const d of this.disposables) {
 			d.dispose();
 		}

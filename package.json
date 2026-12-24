@@ -2,7 +2,7 @@
 	"name": "pho-vscode-jupyter-cell-tags",
 	"displayName": "Pho Jupyter Cell Tags",
 	"description": "Extended Jupyter Cell Tags support for VS Code",
-	"version": "0.8.9",
+	"version": "0.9.0",
 	"publisher": "phohale",
 	"preview": true,
 	"icon": "icon.png",
@@ -84,6 +84,7 @@
 		"onCommand:jupyter-cell-tags.externalKernel.showLog",
 		"onCommand:jupyter-cell-tags.externalKernel.selectKernel",
 		"onCommand:jupyter-cell-tags.externalKernel.statusMenu",
+		"onCommand:jupyter-cell-tags.externalKernel.statusMenuReady",
 		"onCommand:jupyter-cell-tags.externalKernel.makeRobust",
 		"onCommand:jupyter-cell-tags.followExecution.enable",
 		"onCommand:jupyter-cell-tags.followExecution.disable"
@@ -955,6 +956,16 @@
 				"category": "Durable Jupyter"
 			},
 			{
+				"command": "jupyter-cell-tags.externalKernel.statusMenuReady",
+				"title": "Durable",
+				"shortTitle": "Durable",
+				"icon": {
+					"light": "media/durable-kernel-ready.svg",
+					"dark": "media/durable-kernel-ready.svg"
+				},
+				"category": "Durable Jupyter"
+			},
+			{
 				"command": "jupyter-cell-tags.externalKernel.makeRobust",
 				"title": "Make Kernel Robust",
 				"icon": "$(shield)",
@@ -1094,12 +1105,12 @@
 				{
 					"command": "jupyter-cell-tags.externalKernel.makeRobust",
 					"group": "Durable Jupyter",
-					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel"
+					"when": "notebookType == jupyter-notebook && jupyter-cell-tags.externalKernel.notebookHasKernel && config.jupyter-cell-tags.features.durableKernel"
 				},
 				{
 					"command": "jupyter-cell-tags.externalKernel.start",
 					"group": "Durable Jupyter",
-					"when": "config.jupyter-cell-tags.features.durableKernel"
+					"when": "config.jupyter-cell-tags.features.durableKernel && (!jupyter-cell-tags.externalKernel.managed || !jupyter-cell-tags.externalKernel.healthy)"
 				},
 				{
 					"command": "jupyter-cell-tags.externalKernel.stop",
@@ -1114,7 +1125,7 @@
 				{
 					"command": "jupyter-cell-tags.externalKernel.copyUrl",
 					"group": "Durable Jupyter",
-					"when": "config.jupyter-cell-tags.features.durableKernel"
+					"when": "config.jupyter-cell-tags.features.durableKernel && jupyter-cell-tags.externalKernel.running"
 				},
 				{
 					"command": "jupyter-cell-tags.externalKernel.showLog",
@@ -1123,6 +1134,10 @@
 				},
 				{
 					"command": "jupyter-cell-tags.externalKernel.statusMenu",
+					"when": "false"
+				},
+				{
+					"command": "jupyter-cell-tags.externalKernel.statusMenuReady",
 					"when": "false"
 				},
 				{
@@ -1402,12 +1417,17 @@
 				{
 					"command": "jupyter-cell-tags.externalKernel.selectKernel",
 					"group": "status@10",
-					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel && !jupyter-cell-tags.externalKernel.healthy && !jupyter-cell-tags.externalKernel.notebookHasKernel"
+					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel && !jupyter-cell-tags.externalKernel.healthy && !jupyter-cell-tags.externalKernel.notebookDurableKernel"
+				},
+				{
+					"command": "jupyter-cell-tags.externalKernel.statusMenuReady",
+					"group": "status@10",
+					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel && jupyter-cell-tags.externalKernel.healthy && !jupyter-cell-tags.externalKernel.notebookDurableKernel"
 				},
 				{
 					"command": "jupyter-cell-tags.externalKernel.statusMenu",
 					"group": "status@10",
-					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel && (jupyter-cell-tags.externalKernel.healthy || jupyter-cell-tags.externalKernel.notebookHasKernel)"
+					"when": "notebookType == jupyter-notebook && config.jupyter-cell-tags.features.durableKernel && jupyter-cell-tags.externalKernel.notebookDurableKernel"
 				}
 			],
 			"notebook/cellGutter": [
@@ -1745,7 +1765,7 @@
 		"package": "vsce package --no-yarn",
 		"pretest": "npm run compile",
 		"test": "node ./out/test/runTest.js",
-		"test:unit": "mocha --ui tdd --timeout 10000 --color \"./out/dependencyChain/buildChain.test.js\" \"./out/dependencyChain/sanitizeUnicode.test.js\" \"./out/outlineSync/test/setup.test.js\" \"./out/notebookFilter/filteredCellSnapshot.test.js\" \"./out/noteAllTags/tagColorCellBorders.test.js\" \"./out/util/featureLifecycle.test.js\" \"./out/cellMemory/format.test.js\" \"./out/cellHeadings/sectionUtils.test.js\" \"./out/customOutline/outlineSettingsPanel.test.js\" \"./out/customOutline/outlineGitHeat.test.js\" \"./out/cellTags/tagSuggestions.test.js\" \"./out/externalKernel/robustMapping.test.js\" \"./out/externalKernel/checkpointNamespace.test.js\" \"./out/externalKernel/jupyterKernelIds.test.js\" \"./out/followExecution/executionSummary.test.js\" \"./out/followExecution/followSession.test.js\"",
+		"test:unit": "mocha --ui tdd --timeout 10000 --color \"./out/dependencyChain/buildChain.test.js\" \"./out/dependencyChain/sanitizeUnicode.test.js\" \"./out/outlineSync/test/setup.test.js\" \"./out/notebookFilter/filteredCellSnapshot.test.js\" \"./out/noteAllTags/tagColorCellBorders.test.js\" \"./out/util/featureLifecycle.test.js\" \"./out/cellMemory/format.test.js\" \"./out/cellHeadings/sectionUtils.test.js\" \"./out/customOutline/outlineSettingsPanel.test.js\" \"./out/customOutline/outlineGitHeat.test.js\" \"./out/cellTags/tagSuggestions.test.js\" \"./out/externalKernel/robustMapping.test.js\" \"./out/externalKernel/checkpointNamespace.test.js\" \"./out/externalKernel/jupyterKernelIds.test.js\" \"./out/externalKernel/jupyterRemoteKernelPick.test.js\" \"./out/externalKernel/durableStatusMenu.test.js\" \"./out/externalKernel/durableSessionMatch.test.js\" \"./out/followExecution/executionSummary.test.js\" \"./out/followExecution/followSession.test.js\"",
 		"test:gui": "npm run compile && node src/test/gui/runGui.cjs"
 	},
 	"devDependencies": {

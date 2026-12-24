@@ -62,8 +62,12 @@ export function durableControllerIds(
 	spec: JupyterKernelSpecInfo,
 	extensionId: string = THIS_EXTENSION_ID
 ): string[] {
-	const remoteUri = durableRemoteServerUri(collectionId, serverHandle, extensionId);
 	const suffix = kernelIdSuffix(spec);
-	const ids = [`${remoteUri}${suffix}`, `${sha256Hex(remoteUri)}${suffix}`];
+	const extensionIds = [...new Set([extensionId, 'unknown'])];
+	const ids: string[] = [];
+	for (const id of extensionIds) {
+		const remoteUri = durableRemoteServerUri(collectionId, serverHandle, id);
+		ids.push(`${remoteUri}${suffix}`, `${sha256Hex(remoteUri)}${suffix}`);
+	}
 	return [...new Set(ids)];
 }

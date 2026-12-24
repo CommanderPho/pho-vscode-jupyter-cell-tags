@@ -75,6 +75,20 @@ export async function listServerKernels(
 	return Array.isArray(kernels) ? kernels : [];
 }
 
+export type JupyterSessionInfo = {
+	id?: string;
+	path?: string;
+	notebook?: { path?: string };
+	kernel?: { id?: string; name?: string };
+};
+
+export async function listServerSessions(
+	record: Pick<DurableServerRecord, 'baseUrl' | 'token'>
+): Promise<JupyterSessionInfo[]> {
+	const sessions = await requestJson<JupyterSessionInfo[]>(record, 'GET', '/api/sessions');
+	return Array.isArray(sessions) ? sessions : [];
+}
+
 export type JupyterKernelSpecInfo = {
 	name: string;
 	displayName: string;

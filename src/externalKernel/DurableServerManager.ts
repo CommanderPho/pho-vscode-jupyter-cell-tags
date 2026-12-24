@@ -538,6 +538,16 @@ export class DurableServerManager implements vscode.Disposable {
 
 	dispose(): void {
 		// Intentionally do not kill the managed process — it must outlive EH.
+		void vscode.commands.executeCommand(
+			'setContext',
+			'jupyter-cell-tags.externalKernel.managed',
+			false
+		);
+		void vscode.commands.executeCommand(
+			'setContext',
+			'jupyter-cell-tags.externalKernel.running',
+			false
+		);
 		this._onDidChangeServers.dispose();
 	}
 }

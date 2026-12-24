@@ -8,10 +8,11 @@ import {
 	JUPYTER_EXTENSION_ID,
 } from './jupyterKernelIds';
 import { getNotebookKernel } from './kernelExec';
+import { selectDurableKernelThroughJupyter } from './jupyterRemoteKernelSelect';
 import { log } from '../util/logging';
 
-const SELECT_RETRY_MS = 8000;
-const SELECT_RETRY_INTERVAL_MS = 400;
+const SELECT_RETRY_MS = 1500;
+const SELECT_RETRY_INTERVAL_MS = 300;
 const SELECT_PROGRESS_TITLE = 'Selecting durable kernel…';
 
 export async function selectDurableNotebookKernel(
@@ -57,6 +58,13 @@ export async function selectDurableNotebookKernel(
 		SELECT_PROGRESS_TITLE,
 		async (progress, token) => {
 			progress.report({ message: `Attaching ${chosen.displayName}…` });
+			if (await selectRemoteKernel(editor, record, chosen, token)) {
+				return true;
+			}
+			progress.report({ message: `Registering ${chosen.displayName} with Jupyter…` });
+			if (await selectDurableKernelThroughJupyter(editor, record, chosen, token)) {
+				return true;
+			}
 			return selectRemoteKernel(editor, record, chosen, token);
 		}
 	);
@@ -64,10 +72,9 @@ export async function selectDurableNotebookKernel(
 		return;
 	}
 
-	log(
-		`[DurableJupyter] Could not attach ${chosen.name} directly; opening the Jupyter kernel picker.`
+	throw new Error(
+		`Could not attach durable kernel ${chosen.displayName}. The durable server is running, but Jupyter did not register that kernelspec.`
 	);
-	await openStockKernelPicker(editor);
 }
 
 async function pickKernelSpec(

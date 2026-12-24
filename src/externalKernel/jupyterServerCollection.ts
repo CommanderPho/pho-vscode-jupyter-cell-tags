@@ -53,12 +53,15 @@ export class DurableJupyterServerCollection implements vscode.Disposable {
 
 		collection.commandProvider = {
 			provideCommands: async () => {
-				const hasManaged = !!this.manager.managedServer;
+				const managed = this.manager.managedServer;
+				const managedHealthy = !!managed && this.manager.getHealth(managed.id) === 'up';
 				const commands: { label: string; description?: string; canBeAutoSelected?: boolean }[] = [];
-				if (!hasManaged) {
+				if (!managedHealthy) {
 					commands.push({
-						label: CMD_START,
-						description: 'Spawn a detached local Jupyter server that survives Extension Host restart',
+						label: managed ? 'Restart Durable Server' : CMD_START,
+						description: managed
+							? 'Managed durable Jupyter server is not responding'
+							: 'Spawn a detached local Jupyter server that survives Extension Host restart',
 						canBeAutoSelected: true,
 					});
 				}
@@ -70,7 +73,7 @@ export class DurableJupyterServerCollection implements vscode.Disposable {
 			},
 			handleCommand: async (command, token) => {
 				try {
-					if (command.label === CMD_START) {
+					if (command.label === CMD_START || command.label === 'Restart Durable Server') {
 						const record = await vscode.window.withProgress(
 							{
 								location: vscode.ProgressLocation.Notification,

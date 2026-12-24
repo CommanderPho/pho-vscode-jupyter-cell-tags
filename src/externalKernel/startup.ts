@@ -5,6 +5,7 @@ import { DurableServerManager } from './DurableServerManager';
 import { DurableJupyterServerCollection } from './jupyterServerCollection';
 import { DurableKernelStatusMonitor } from './statusMonitor';
 import { selectDurableNotebookKernel } from './selectDurableKernel';
+import { buildDurableStatusMenuItems } from './durableStatusMenu';
 import { throwIfCancelled, withDurableKernelProgress } from './durableProgress';
 import { isKernelAccessRevokedError } from './kernelAccess';
 import {
@@ -36,6 +37,21 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 	void vscode.commands.executeCommand(
 		'setContext',
 		'jupyter-cell-tags.externalKernel.notebookHasKernel',
+		false
+	);
+	void vscode.commands.executeCommand(
+		'setContext',
+		'jupyter-cell-tags.externalKernel.notebookDurableKernel',
+		false
+	);
+	void vscode.commands.executeCommand(
+		'setContext',
+		'jupyter-cell-tags.externalKernel.managed',
+		false
+	);
+	void vscode.commands.executeCommand(
+		'setContext',
+		'jupyter-cell-tags.externalKernel.running',
 		false
 	);
 
@@ -313,65 +329,77 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 			}
 		}),
 
-		vscode.commands.registerCommand('jupyter-cell-tags.externalKernel.statusMenu', async () => {
-			const items: (vscode.QuickPickItem & { action: string })[] = [];
-			const editor = vscode.window.activeNotebookEditor;
-			if (editor?.notebook.notebookType === 'jupyter-notebook') {
-				const canRobust = await vscode.window.withProgress(
-					{
-						location: vscode.ProgressLocation.Window,
-						title: 'Durable Jupyter',
-					},
-					() => notebookKernelCanBeMadeRobust(editor.notebook.uri, context.extensionPath)
-				);
-				if (canRobust) {
-					items.push({ label: '$(shield) Make Kernel Robust', action: 'robust' });
+		vscode.commands.registerCommand(
+			'jupyter-cell-tags.externalKernel.statusMenu',
+			() => openDurableStatusMenu()
+		),
+
+		vscode.commands.registerCommand(
+			'jupyter-cell-tags.externalKernel.statusMenuReady',
+			() => openDurableStatusMenu()
+		)
+	);
+
+	async function openDurableStatusMenu(): Promise<void> {
+		const editor = vscode.window.activeNotebookEditor;
+		const hasNotebook = editor?.notebook.notebookType === 'jupyter-notebook';
+		let canMakeRobust = false;
+		await vscode.window.withProgress(
+			{
+				location: vscode.ProgressLocation.Window,
+				title: 'Durable Jupyter',
+			},
+			async () => {
+				await manager.refreshHealth();
+				if (hasNotebook && editor) {
+					canMakeRobust = await notebookKernelCanBeMadeRobust(
+						editor.notebook.uri,
+						context.extensionPath
+					);
 				}
 			}
-			items.push(
-				{ label: '$(play) Start Durable Server', action: 'start' },
-				{ label: '$(plug) Connect to Existing URL…', action: 'connect' },
-				{
-					label: '$(debug-stop) Stop Managed Server',
-					action: 'stop',
-					description: manager.managedServer ? undefined : 'No managed server',
-				},
-				{ label: '$(copy) Copy Server URL', action: 'copy' },
-				{ label: '$(output) Show Log', action: 'log' },
-				{ label: '$(vm) Select Kernel…', action: 'select' }
-			);
-			const pick = await vscode.window.showQuickPick(items, {
-				title: 'Durable Jupyter',
-				placeHolder: 'Choose an action',
-			});
-			if (!pick) {
-				return;
-			}
-			switch (pick.action) {
-				case 'robust':
-					await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.makeRobust');
-					break;
-				case 'start':
-					await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.start');
-					break;
-				case 'connect':
-					await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.connect');
-					break;
-				case 'stop':
-					await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.stop');
-					break;
-				case 'copy':
-					await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.copyUrl');
-					break;
-				case 'log':
-					await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.showLog');
-					break;
-				case 'select':
-					await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.selectKernel');
-					break;
-			}
-		})
-	);
+		);
+		await monitor.refresh();
+
+		const managed = manager.managedServer;
+		const items = buildDurableStatusMenuItems({
+			hasNotebook: !!hasNotebook,
+			canMakeRobust,
+			hasManagedServer: !!managed,
+			managedHealthy: !!managed && manager.getHealth(managed.id) === 'up',
+			hasAnyServer: manager.getServers().length > 0,
+		});
+		const pick = await vscode.window.showQuickPick(items, {
+			title: 'Durable Jupyter',
+			placeHolder: 'Choose an action',
+		});
+		if (!pick) {
+			return;
+		}
+		switch (pick.action) {
+			case 'robust':
+				await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.makeRobust');
+				break;
+			case 'start':
+				await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.start');
+				break;
+			case 'connect':
+				await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.connect');
+				break;
+			case 'stop':
+				await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.stop');
+				break;
+			case 'copy':
+				await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.copyUrl');
+				break;
+			case 'log':
+				await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.showLog');
+				break;
+			case 'select':
+				await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.selectKernel');
+				break;
+		}
+	}
 
 	log('[DurableJupyter] External kernel feature activated');
 	return manager;

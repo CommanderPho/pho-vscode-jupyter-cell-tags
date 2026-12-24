@@ -33,6 +33,38 @@ suite('Durable kernel commands', () => {
 		await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.statusMenu');
 	});
 
+	test('statusMenu items follow the current durable server state', async () => {
+		let items: vscode.QuickPickItem[] = [];
+		const original = vscode.window.showQuickPick;
+		vscode.window.showQuickPick = (async (input: unknown) => {
+			const resolved = await input;
+			items = Array.isArray(resolved) ? resolved : [];
+			return items.find((item) => item.label.includes('Show Log'));
+		}) as typeof vscode.window.showQuickPick;
+		try {
+			await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.statusMenu');
+		} finally {
+			vscode.window.showQuickPick = original;
+		}
+
+		const labels = items.map((item) => item.label);
+		assert.ok(labels.some((label) => label.includes('Show Log')));
+		assert.ok(labels.some((label) => label.includes('Connect')));
+		assert.ok(!items.some((item) => item.description === 'No managed server'));
+
+		const hasStart = labels.some((label) => label.includes('Start Durable Server'));
+		const hasRestart = labels.some((label) => label.includes('Restart Durable Server'));
+		const hasStop = labels.some((label) => label.includes('Stop Managed Server'));
+		const hasCopy = labels.some((label) => label.includes('Copy Server URL'));
+		if (hasStop && !hasRestart) {
+			assert.strictEqual(hasStart, false, 'healthy managed server should hide Start');
+			assert.strictEqual(hasCopy, true, 'registered server should offer Copy URL');
+		}
+		if (!hasStop) {
+			assert.strictEqual(hasStart, true, 'no managed server should offer Start');
+		}
+	});
+
 	test('makeRobust warns when the notebook has no live kernel', async function () {
 		const jupyter = vscode.extensions.getExtension('ms-toolsai.jupyter');
 		if (jupyter) {
@@ -66,6 +98,7 @@ suite('Durable kernel commands', () => {
 			'jupyter-cell-tags.externalKernel.start',
 			'jupyter-cell-tags.externalKernel.selectKernel',
 			'jupyter-cell-tags.externalKernel.statusMenu',
+			'jupyter-cell-tags.externalKernel.statusMenuReady',
 		];
 		try {
 			await config.update('features.durableKernel', false, vscode.ConfigurationTarget.Workspace);
