@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { Jupyter, Kernel } from '@vscode/jupyter-extension';
+import { withJupyterCaller } from '../util/jupyterCaller';
 import { RssSample } from './types';
 
 const StdOutMimeType = vscode.NotebookCellOutputItem.stdout('').mime;
@@ -48,7 +49,7 @@ export async function getKernelForNotebook(notebookUri: vscode.Uri): Promise<Ker
 	if (!api) {
 		return undefined;
 	}
-	const kernel = await api.kernels.getKernel(notebookUri);
+	const kernel = await withJupyterCaller(() => api.kernels.getKernel(notebookUri));
 	if (!kernel) {
 		return undefined;
 	}
@@ -91,7 +92,8 @@ export async function sampleKernelRss(
 	let stdout = '';
 	let stderr = '';
 	try {
-		for await (const output of kernel.executeCode(RSS_PROBE_CODE, effectiveToken)) {
+		const outputs = await withJupyterCaller(() => kernel.executeCode(RSS_PROBE_CODE, effectiveToken));
+		for await (const output of outputs) {
 			for (const item of output.items) {
 				const text = textDecoder.decode(item.data);
 				if (item.mime === ErrorMimeType) {

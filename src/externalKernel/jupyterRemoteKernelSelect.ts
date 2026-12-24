@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { DurableServerRecord } from './DurableServerManager';
 import { JupyterKernelSpecInfo } from './durableServerApi';
 import { DURABLE_COLLECTION_ID } from './jupyterServerCollection';
-import { THIS_EXTENSION_ID } from './jupyterKernelIds';
+import { JUPYTER_EXTENSION_ID, THIS_EXTENSION_ID } from './jupyterKernelIds';
 import { pickHiddenJupyterQuickPickItem } from './jupyterRemoteKernelPick';
 import { throwIfCancelled } from './durableProgress';
 import { log } from '../util/logging';
@@ -43,6 +43,11 @@ export async function selectDurableKernelThroughJupyter(
 				)
 			);
 			if (controllerId) {
+				await vscode.commands.executeCommand('notebook.selectKernel', {
+					notebookEditor: editor,
+					id: controllerId,
+					extension: JUPYTER_EXTENSION_ID,
+				});
 				log(
 					`[DurableJupyter] Jupyter selected ${spec.name} via collection ${extensionId}/${DURABLE_COLLECTION_ID}`
 				);

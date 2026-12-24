@@ -13,6 +13,14 @@ import { formatRestoreSummary } from './restoreSummary';
 import { startServerPythonKernel } from './durableServerApi';
 import { getNotebookKernel } from './kernelExec';
 import { selectDurableNotebookKernel } from './selectDurableKernel';
+import {
+	findRobustMapping,
+	ROBUST_MAPPING_STATE_KEY,
+	RobustKernelMapping,
+	upsertRobustMapping,
+} from './robustMapping';
+import { isFeatureEnabled } from '../util/featureFlags';
+import { robustLog, robustLogError, RobustLogSink } from './robustLog';
 
 export async function notebookKernelCanBeMadeRobust(
 	notebookUri: vscode.Uri,
@@ -22,22 +30,14 @@ export async function notebookKernelCanBeMadeRobust(
 	if (!kernel) {
 		return false;
 	}
-	try {
-		const probe = await probeKernelNamespace(kernel, extensionPath);
-		return !probe.robust;
-	} catch {
-		// Kernel exists; conversion can probe again and report a precise error.
-		return true;
+	if (kernel.language && kernel.language.toLowerCase() !== 'python') {
+		return false;
 	}
+	// Do not execute kernel code just to build the Durable menu. Jupyter kernel
+	// access is requested when Make Kernel Robust actually runs.
+	void extensionPath;
+	return true;
 }
-import {
-	findRobustMapping,
-	ROBUST_MAPPING_STATE_KEY,
-	RobustKernelMapping,
-	upsertRobustMapping,
-} from './robustMapping';
-import { isFeatureEnabled } from '../util/featureFlags';
-import { log } from '../util/logging';
 
 const BUSY_STATUSES = new Set(['busy', 'starting', 'restarting', 'autorestarting', 'terminating']);
 
@@ -93,7 +93,8 @@ async function waitForKernelPidChange(
 	notebookUri: vscode.Uri,
 	previousPid: number,
 	extensionPath: string,
-	timeoutMs: number
+	timeoutMs: number,
+	sink?: RobustLogSink
 ): Promise<number> {
 	const start = Date.now();
 	while (Date.now() - start < timeoutMs) {
@@ -102,10 +103,11 @@ async function waitForKernelPidChange(
 			try {
 				const probe = await probeKernelNamespace(kernel, extensionPath);
 				if (probe.pid !== previousPid) {
+					robustLog(sink, `Kernel pid changed ${previousPid} -> ${probe.pid}`);
 					return probe.pid;
 				}
-			} catch {
-				// Kernel may still be switching.
+			} catch (err) {
+				robustLogError(sink, 'Probe while waiting for durable kernel', err);
 			}
 		}
 		await delay(400);
@@ -125,10 +127,14 @@ async function selectDurableKernel(
 }
 
 export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<void> {
+	const sink = deps.manager.outputChannel;
+	robustLog(sink, 'Make Kernel Robust started');
 	if (!isFeatureEnabled('durableKernel')) {
+		robustLog(sink, 'Skipped: durableKernel feature is disabled');
 		return;
 	}
 	if (!vscode.workspace.isTrusted) {
+		robustLog(sink, 'Skipped: workspace is not trusted');
 		vscode.window.showWarningMessage(
 			'Trust this workspace before using Make Kernel Robust. Jupyter blocks kernel access in untrusted workspaces.'
 		);
@@ -136,22 +142,28 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 	}
 	const editor = vscode.window.activeNotebookEditor;
 	if (!editor || editor.notebook.notebookType !== 'jupyter-notebook') {
+		robustLog(sink, 'Skipped: no active Jupyter notebook');
 		vscode.window.showWarningMessage('Open a Jupyter notebook first, then use Make Kernel Robust.');
 		return;
 	}
 
+	robustLog(sink, `Notebook ${editor.notebook.uri.toString()}`);
 	const kernel = await getNotebookKernel(editor.notebook.uri);
 	if (!kernel) {
+		robustLog(sink, 'Skipped: notebook has no live kernel');
 		vscode.window.showWarningMessage(
 			'Run a cell first so the notebook has a kernel, then use Make Kernel Robust.'
 		);
 		return;
 	}
+	robustLog(sink, `Current kernel language=${kernel.language ?? '(unknown)'} status=${kernel.status}`);
 	if (kernel.language && kernel.language.toLowerCase() !== 'python') {
+		robustLog(sink, 'Skipped: kernel is not Python');
 		vscode.window.showWarningMessage('Make Kernel Robust currently supports Python kernels only.');
 		return;
 	}
 	if (BUSY_STATUSES.has(kernel.status)) {
+		robustLog(sink, `Skipped: kernel is ${kernel.status}`);
 		vscode.window.showWarningMessage(
 			`The kernel is ${kernel.status}. Wait until it is idle, then use Make Kernel Robust.`
 		);
@@ -159,28 +171,28 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 	}
 
 	const extensionPath = deps.context.extensionPath;
-	const probe = await probeKernelNamespace(kernel, extensionPath);
+	const probe = await probeKernelNamespace(kernel, extensionPath, sink);
 	if (probe.robust) {
+		robustLog(sink, 'Notebook is already using a robust durable kernel');
 		vscode.window.showInformationMessage('This notebook is already using a robust durable kernel.');
 		return;
 	}
 
 	await deps.ensureCollection();
+	robustLog(sink, 'Durable Jupyter collection is registered');
 
 	// Same-process adoption cannot survive VS Code Jupyter dispose (taskkill /F).
 	// Keep the probe so the dump/restore path can confirm the PID changed.
-	deps.manager.outputChannel.appendLine(
-		`[MakeRobust] Local kernel pid ${probe.pid} connection ${probe.connectionFile ?? '(unknown)'}`
-	);
+	robustLog(sink, `Local kernel pid ${probe.pid} connection ${probe.connectionFile ?? '(unknown)'}`);
 	if (probe.connectionFile && fs.existsSync(probe.connectionFile)) {
 		try {
 			const copyDir = path.join(dumpDir(deps.context), 'connection-files');
 			await fs.promises.mkdir(copyDir, { recursive: true });
 			const copied = path.join(copyDir, path.basename(probe.connectionFile));
 			await fs.promises.copyFile(probe.connectionFile, copied);
-			deps.manager.outputChannel.appendLine(`[MakeRobust] Copied connection file to ${copied}`);
+			robustLog(sink, `Copied connection file to ${copied}`);
 		} catch (err) {
-			log(`[MakeRobust] Could not copy connection file: ${err}`);
+			robustLogError(sink, 'Could not copy connection file', err);
 		}
 	}
 
@@ -193,7 +205,7 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 			title: 'Saving notebook variables before switching to a durable kernel…',
 			cancellable: false,
 		},
-		async () => dumpKernelNamespace(kernel, extensionPath, dumpPath)
+		async () => dumpKernelNamespace(kernel, extensionPath, dumpPath, sink)
 	);
 
 	const record = await vscode.window.withProgress(
@@ -204,19 +216,20 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 		},
 		async (_progress, token) => deps.manager.startManaged(token)
 	);
+	robustLog(sink, `Durable server ${record.baseUrl} id=${record.id}`);
 
 	const remoteKernel = await startServerPythonKernel(record);
-	deps.manager.outputChannel.appendLine(
-		`[MakeRobust] Durable server kernel ${remoteKernel.id} (${remoteKernel.name})`
-	);
+	robustLog(sink, `Durable server kernel ${remoteKernel.id} (${remoteKernel.name})`);
 
+	robustLog(sink, 'Selecting durable kernel for the notebook');
 	await selectDurableKernel(editor, deps.manager);
 
 	const newPid = await waitForKernelPidChange(
 		editor.notebook.uri,
 		probe.pid,
 		extensionPath,
-		20_000
+		20_000,
+		sink
 	);
 	if (processAlive(probe.pid) && newPid === probe.pid) {
 		throw new Error('The notebook is still using the original local kernel.');
@@ -233,7 +246,7 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 			title: 'Restoring notebook variables on the durable kernel…',
 			cancellable: false,
 		},
-		async () => restoreKernelNamespace(durableKernel, extensionPath, dumpPath)
+		async () => restoreKernelNamespace(durableKernel, extensionPath, dumpPath, sink)
 	);
 
 	await persistMapping(deps.context, {
@@ -243,14 +256,17 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 		convertedAt: Date.now(),
 		mode: 'checkpoint',
 	});
+	robustLog(sink, `Saved robust mapping for ${editor.notebook.uri.toString()}`);
 
 	try {
 		await fs.promises.unlink(dumpPath);
-	} catch {
-		// Keep the dump if delete fails; restore already succeeded.
+	} catch (err) {
+		robustLogError(sink, `Could not delete dump ${dumpPath}`, err);
 	}
 
-	vscode.window.showInformationMessage(formatRestoreSummary(dump, restore));
+	const summary = formatRestoreSummary(dump, restore);
+	robustLog(sink, summary);
+	vscode.window.showInformationMessage(summary);
 }
 
 export async function reconnectRobustNotebooks(deps: MakeRobustDeps): Promise<void> {
@@ -289,6 +305,7 @@ async function reconnectNotebookIfMapped(
 	if (!mapping) {
 		return;
 	}
+	const sink = deps.manager.outputChannel;
 	const kernel = await getNotebookKernel(notebookUri);
 	if (kernel && kernel.language?.toLowerCase() === 'python' && kernel.status === 'idle') {
 		try {
@@ -296,8 +313,8 @@ async function reconnectNotebookIfMapped(
 			if (probe.robust) {
 				return;
 			}
-		} catch {
-			// Fall through to reconnect.
+		} catch (err) {
+			robustLogError(sink, 'Reconnect probe failed', err);
 		}
 	}
 
@@ -310,9 +327,7 @@ async function reconnectNotebookIfMapped(
 		return;
 	}
 
-	deps.manager.outputChannel.appendLine(
-		`[MakeRobust] Reconnecting ${notebookUri.toString()} to durable kernel`
-	);
+	robustLog(sink, `Reconnecting ${notebookUri.toString()} to durable kernel`);
 
 	// Jupyter often auto-reconnects remote kernels. Wait briefly before prompting.
 	const autoStart = Date.now();
@@ -322,10 +337,11 @@ async function reconnectNotebookIfMapped(
 			try {
 				const probe = await probeKernelNamespace(current, deps.context.extensionPath);
 				if (probe.robust) {
+					robustLog(sink, 'Reconnect found a robust kernel');
 					return;
 				}
-			} catch {
-				// still reconnecting
+			} catch (err) {
+				robustLogError(sink, 'Reconnect wait probe failed', err);
 			}
 		}
 		await delay(500);
@@ -344,7 +360,7 @@ async function reconnectNotebookIfMapped(
 		if (err instanceof vscode.CancellationError) {
 			return;
 		}
-		log(`[MakeRobust] Reconnect selectKernel failed: ${err}`);
+		robustLogError(deps.manager.outputChannel, 'Reconnect selectKernel failed', err);
 	}
 }
 

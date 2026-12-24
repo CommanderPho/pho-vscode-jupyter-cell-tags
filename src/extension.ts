@@ -34,6 +34,7 @@ import { activateNotebookFilter } from './notebookFilter/startup';
 import { activateExternalKernel } from './externalKernel/startup';
 import { activateCellMemoryBreakdown } from './cellMemory/startup';
 import { activateFollowExecutionModule } from './followExecution/startup';
+import { setJupyterCallerExtensionPath } from './util/jupyterCaller';
 import {
     isFeatureEnabled,
     migrateDeprecatedFeatureSettings,
@@ -44,6 +45,7 @@ import { FeatureActivators, registerFeatureHotToggle } from './util/featureLifec
 export async function activate(context: vscode.ExtensionContext) {
     // Activate and Register Commands
     activateCustomLogging(context);
+    setJupyterCallerExtensionPath(context.extensionPath);
 
     await uninstallConflictingMicrosoftExtension();
     context.subscriptions.push(

@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { Jupyter, JupyterServer } from '@vscode/jupyter-extension';
+import { withJupyterCaller } from '../util/jupyterCaller';
 import { DurableServerManager, DurableServerRecord } from './DurableServerManager';
 
 export const DURABLE_COLLECTION_ID = 'jupyter-cell-tags.durable';
@@ -40,12 +41,18 @@ export class DurableJupyterServerCollection implements vscode.Disposable {
 
 		this.changeEmitter = new vscode.EventEmitter<void>();
 		this.serversSub = this.manager.onDidChangeServers(() => this.changeEmitter?.fire());
+		const onDidChangeServers = this.changeEmitter.event;
 
-		const collection = jupyter.createJupyterServerCollection(DURABLE_COLLECTION_ID, COLLECTION_LABEL, {
-			onDidChangeServers: this.changeEmitter.event,
-			provideJupyterServers: async () => this.toJupyterServers(),
-			resolveJupyterServer: async (server: JupyterServer) => server,
-		});
+		const collection = await withJupyterCaller(() =>
+			jupyter.createJupyterServerCollection(DURABLE_COLLECTION_ID, COLLECTION_LABEL, {
+				onDidChangeServers,
+				provideJupyterServers: async () => this.toJupyterServers(),
+				resolveJupyterServer: async (server: JupyterServer) => server,
+			})
+		);
+		if (!collection) {
+			throw new Error('Jupyter did not create the durable server collection');
+		}
 
 		collection.documentation = vscode.Uri.parse(
 			'https://github.com/microsoft/vscode-jupyter/wiki/Connecting-to-a-remote-Jupyter-server-from-vscode.dev'

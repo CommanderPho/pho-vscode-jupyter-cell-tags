@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
-import { Jupyter, Kernel } from '@vscode/jupyter-extension';
+import { Kernel } from '@vscode/jupyter-extension';
 import { DurableServerManager } from './DurableServerManager';
 import { listServerSessions } from './durableServerApi';
 import { notebookHasDurableServerSession } from './durableSessionMatch';
+import { getNotebookKernel } from './kernelExec';
 
 export class DurableKernelStatusMonitor implements vscode.Disposable {
 	private readonly statusBar: vscode.StatusBarItem;
@@ -22,7 +23,12 @@ export class DurableKernelStatusMonitor implements vscode.Disposable {
 			this.manager.onDidChangeServers(() => void this.refresh()),
 			vscode.window.onDidChangeActiveNotebookEditor(() => void this.refresh()),
 			vscode.workspace.onDidOpenNotebookDocument(() => this.ensurePolling()),
-			vscode.workspace.onDidCloseNotebookDocument(() => this.ensurePolling())
+			vscode.workspace.onDidCloseNotebookDocument(() => this.ensurePolling()),
+			vscode.workspace.onDidChangeNotebookDocument((event) => {
+				if (event.cellChanges.some((change) => change.executionSummary)) {
+					void this.refresh();
+				}
+			})
 		);
 
 		this.ensurePolling();
@@ -115,7 +121,7 @@ export class DurableKernelStatusMonitor implements vscode.Disposable {
 
 	private async resolveNotebookDurableKernel(): Promise<boolean> {
 		const editor = vscode.window.activeNotebookEditor;
-		if (!editor || !this.attachedKernel) {
+		if (!editor) {
 			return false;
 		}
 		const notebookPath = editor.notebook.uri.fsPath;
@@ -174,15 +180,7 @@ export class DurableKernelStatusMonitor implements vscode.Disposable {
 		}
 
 		try {
-			const ext = vscode.extensions.getExtension<Jupyter>('ms-toolsai.jupyter');
-			if (!ext) {
-				this.detachKernelListener();
-				return '';
-			}
-			if (!ext.isActive) {
-				await ext.activate();
-			}
-			const kernel = await ext.exports.kernels.getKernel(editor.notebook.uri);
+			const kernel = await getNotebookKernel(editor.notebook.uri);
 			if (!kernel) {
 				this.detachKernelListener();
 				return '';

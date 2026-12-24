@@ -8,6 +8,7 @@ import { selectDurableNotebookKernel } from './selectDurableKernel';
 import { buildDurableStatusMenuItems } from './durableStatusMenu';
 import { throwIfCancelled, withDurableKernelProgress } from './durableProgress';
 import { isKernelAccessRevokedError } from './kernelAccess';
+import { robustLogError } from './robustLog';
 import {
 	makeNotebookKernelRobust,
 	notebookKernelCanBeMadeRobust,
@@ -211,6 +212,7 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 
 		vscode.commands.registerCommand('jupyter-cell-tags.externalKernel.showLog', async () => {
 			manager.outputChannel.show(true);
+			manager.outputChannel.appendLine('——— Durable Jupyter / Make Kernel Robust log ———');
 			const logPath =
 				manager.managedServer?.logPath ||
 				// Fall back to newest durable-jupyter-*.log in globalStorage after a failed start
@@ -303,8 +305,10 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 				await monitor.refresh();
 			} catch (err) {
 				if (err instanceof vscode.CancellationError) {
+					robustLogError(manager.outputChannel, 'Make Kernel Robust cancelled', err);
 					return;
 				}
+				robustLogError(manager.outputChannel, 'Make Kernel Robust failed', err);
 				if (isKernelAccessRevokedError(err)) {
 					const choice = await vscode.window.showErrorMessage(
 						'Make Kernel Robust needs Jupyter kernel access to save and restore variables. Allow this extension when Jupyter asks, or grant access in Manage Access To Jupyter Kernels.',

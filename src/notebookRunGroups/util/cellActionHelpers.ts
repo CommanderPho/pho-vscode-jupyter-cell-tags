@@ -7,6 +7,7 @@ import { getCellTags } from '../../helper';
 // import path = require('path');
 const path = require('path');
 import { Jupyter, Kernel } from '@vscode/jupyter-extension';
+import { withJupyterCaller } from '../../util/jupyterCaller';
 import { getAllTagsFromActiveNotebook } from '../../util/notebookSelection';
 import { beginFollowSession } from '../../followExecution/followExecution';
 
@@ -174,7 +175,8 @@ export async function executeCode(kernel: Kernel, code: string, logger: vscode.O
 	logger.appendLine(`Executing code against kernel ${code}`);
 	const tokenSource = new vscode.CancellationTokenSource();
 	try {
-		for await (const output of kernel.executeCode(code, tokenSource.token)) {
+		const outputs = await withJupyterCaller(() => kernel.executeCode(code, tokenSource.token));
+		for await (const output of outputs) {
 			for (const outputItem of output.items) {
 				if (outputItem.mime === ErrorMimeType) {
 					const error = JSON.parse(textDecoder.decode(outputItem.data)) as Error;
@@ -256,7 +258,7 @@ export async function selectKernel(): Promise<Kernel | undefined> {
 		const api = extension.exports;
 		Promise.all(
 			vscode.workspace.notebookDocuments.map(async (document) => {
-				const kernel = await api.kernels.getKernel(document.uri);
+				const kernel = await withJupyterCaller(() => api.kernels.getKernel(document.uri));
 				if (kernel && (kernel as any).language === 'python') {
 					quickPickItems.push({
 						label: `Kernel for ${path.basename(document.uri.fsPath)}`,

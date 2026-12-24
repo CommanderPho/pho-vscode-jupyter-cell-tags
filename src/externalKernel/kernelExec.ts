@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { Jupyter, Kernel } from '@vscode/jupyter-extension';
+import { withJupyterCaller } from '../util/jupyterCaller';
 import { parseLastJsonLine } from './jsonLine';
 import {
 	isKernelAccessRevokedError,
@@ -30,7 +31,7 @@ export async function getNotebookKernel(notebookUri: vscode.Uri): Promise<Kernel
 	if (!api) {
 		return undefined;
 	}
-	return api.kernels.getKernel(notebookUri);
+	return withJupyterCaller(() => api.kernels.getKernel(notebookUri));
 }
 
 export type KernelExecResult = {
@@ -97,7 +98,8 @@ async function collectKernelOutput(
 	token: vscode.CancellationToken,
 	onChunk: (chunk: KernelOutputChunk) => void
 ): Promise<void> {
-	for await (const output of kernel.executeCode(code, token)) {
+	const outputs = await withJupyterCaller(() => kernel.executeCode(code, token));
+	for await (const output of outputs) {
 		for (const item of output.items) {
 			const text = textDecoder.decode(item.data);
 			if (item.mime === ErrorMimeType) {
