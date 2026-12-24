@@ -6,6 +6,7 @@ import { JUPYTER_EXTENSION_ID, THIS_EXTENSION_ID } from './jupyterKernelIds';
 import { pickHiddenJupyterQuickPickItem } from './jupyterRemoteKernelPick';
 import { throwIfCancelled } from './durableProgress';
 import { log } from '../util/logging';
+import { RobustLogSink, robustLog, robustLogError } from './robustLog';
 
 const JUPYTER_SELECT_COLLECTION_KERNEL = 'jupyter.kernel.selectJupyterServerKernel';
 const AUTO_PICK_WAIT_MS = 8000;
@@ -25,7 +26,8 @@ export async function selectDurableKernelThroughJupyter(
 	editor: vscode.NotebookEditor,
 	record: DurableServerRecord,
 	spec: JupyterKernelSpecInfo,
-	token?: vscode.CancellationToken
+	token?: vscode.CancellationToken,
+	sink?: RobustLogSink
 ): Promise<boolean> {
 	await vscode.window.showNotebookDocument(editor.notebook, {
 		viewColumn: editor.viewColumn,
@@ -34,6 +36,7 @@ export async function selectDurableKernelThroughJupyter(
 
 	for (const extensionId of collectionExtensionIds()) {
 		throwIfCancelled(token);
+		robustLog(sink, `Asking Jupyter to select ${spec.name} from collection ${extensionId}/${DURABLE_COLLECTION_ID}`);
 		try {
 			const controllerId = await withHiddenJupyterQuickPicks(spec, record.label, () =>
 				vscode.commands.executeCommand<string | undefined>(
@@ -42,14 +45,20 @@ export async function selectDurableKernelThroughJupyter(
 					DURABLE_COLLECTION_ID
 				)
 			);
+			robustLog(sink, `Jupyter collection select returned controller ${controllerId ?? '(none)'}`);
 			if (controllerId) {
-				await vscode.commands.executeCommand('notebook.selectKernel', {
+				const ok = await vscode.commands.executeCommand<boolean>('notebook.selectKernel', {
 					notebookEditor: editor,
 					id: controllerId,
 					extension: JUPYTER_EXTENSION_ID,
 				});
+				robustLog(sink, `notebook.selectKernel ${controllerId} -> ${String(ok)}`);
 				log(
 					`[DurableJupyter] Jupyter selected ${spec.name} via collection ${extensionId}/${DURABLE_COLLECTION_ID}`
+				);
+				robustLog(
+					sink,
+					`Jupyter selected ${spec.name} via collection ${extensionId}/${DURABLE_COLLECTION_ID}`
 				);
 				return true;
 			}
@@ -57,9 +66,11 @@ export async function selectDurableKernelThroughJupyter(
 			if (err instanceof vscode.CancellationError) {
 				throw err;
 			}
+			robustLogError(sink, `Jupyter collection select (${extensionId}) failed`, err);
 			log(`[DurableJupyter] Jupyter collection select (${extensionId}) failed: ${err}`);
 		}
 	}
+	robustLog(sink, 'Jupyter collection select did not return a controller');
 	return false;
 }
 

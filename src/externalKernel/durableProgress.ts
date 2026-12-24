@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { RobustLogSink, robustLog } from './robustLog';
 
 /** Notification progress for durable-kernel work that can take several seconds. */
 export async function withDurableKernelProgress<T>(
@@ -7,15 +8,26 @@ export async function withDurableKernelProgress<T>(
 		progress: vscode.Progress<{ message?: string; increment?: number }>,
 		token: vscode.CancellationToken
 	) => Promise<T>,
-	options?: { cancellable?: boolean }
+	options?: { cancellable?: boolean; sink?: RobustLogSink }
 ): Promise<T> {
+	robustLog(options?.sink, title);
 	return vscode.window.withProgress(
 		{
 			location: vscode.ProgressLocation.Notification,
 			title,
 			cancellable: options?.cancellable ?? true,
 		},
-		task
+		async (progress, token) => {
+			const wrapped: vscode.Progress<{ message?: string; increment?: number }> = {
+				report: (value) => {
+					if (value.message) {
+						robustLog(options?.sink, `${title} ${value.message}`);
+					}
+					progress.report(value);
+				},
+			};
+			return task(wrapped, token);
+		}
 	);
 }
 

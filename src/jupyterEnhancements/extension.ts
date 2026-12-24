@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { notifyFailedCellExecution } from './failedCellNotification';
+import { runDurablePreExecuteHook } from '../externalKernel/durablePreExecute';
 
 // --- DECORATION TYPES ---
 let successBgDec: vscode.TextEditorDecorationType;
@@ -464,6 +465,7 @@ const runSingleHandler = async (args?: any) => {
 		await forwardNativeCellExecute(args);
 		return;
 	}
+	await runDurablePreExecuteHook(notebook);
 
 	let cells: vscode.NotebookCell[] = [];
 
@@ -527,6 +529,7 @@ const runSequenceHandler = async (mode: 'below' | 'above' | 'all', args?: any) =
 		await forwardNativeCellExecute(args);
 		return;
 	}
+	await runDurablePreExecuteHook(notebook);
 
 	let loopStart = 0; 
 	let loopEnd = notebook.cellCount;

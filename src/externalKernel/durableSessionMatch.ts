@@ -49,6 +49,24 @@ export function notebookMatchesServerSession(
 	return false;
 }
 
+/** Path of this notebook relative to the durable server cwd, using forward slashes. */
+export function notebookServerRelativePath(notebookFsPath: string, serverRoots: string[]): string {
+	const notebook = normalizeFsPath(notebookFsPath);
+	for (const root of serverRoots) {
+		if (!root) {
+			continue;
+		}
+		const normalizedRoot = normalizeFsPath(root).replace(/\/+$/, '');
+		if (notebook === normalizedRoot) {
+			return '';
+		}
+		if (notebook.startsWith(normalizedRoot + '/')) {
+			return path.relative(root, notebookFsPath).replace(/\\/g, '/');
+		}
+	}
+	return notebookFsPath.replace(/\\/g, '/').split('/').pop() || notebookFsPath;
+}
+
 export function notebookHasDurableServerSession(
 	notebookFsPath: string,
 	sessions: JupyterSessionInfo[],

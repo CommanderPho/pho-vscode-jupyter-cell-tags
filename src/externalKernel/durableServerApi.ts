@@ -89,6 +89,19 @@ export async function listServerSessions(
 	return Array.isArray(sessions) ? sessions : [];
 }
 
+export async function createServerSession(
+	record: Pick<DurableServerRecord, 'baseUrl' | 'token'>,
+	notebookPath: string,
+	kernelName: string
+): Promise<JupyterSessionInfo> {
+	return requestJson<JupyterSessionInfo>(record, 'POST', '/api/sessions', {
+		path: notebookPath,
+		type: 'notebook',
+		name: notebookPath,
+		kernel: { name: kernelName },
+	});
+}
+
 export type JupyterKernelSpecInfo = {
 	name: string;
 	displayName: string;

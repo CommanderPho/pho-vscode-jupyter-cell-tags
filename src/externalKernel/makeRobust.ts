@@ -10,7 +10,8 @@ import {
 	restoreKernelNamespace,
 } from './checkpointNamespace';
 import { formatRestoreSummary } from './restoreSummary';
-import { startServerPythonKernel } from './durableServerApi';
+import { listServerSessions } from './durableServerApi';
+import { notebookServerRelativePath } from './durableSessionMatch';
 import { getNotebookKernel } from './kernelExec';
 import { selectDurableNotebookKernel } from './selectDurableKernel';
 import {
@@ -97,14 +98,31 @@ async function waitForKernelPidChange(
 	sink?: RobustLogSink
 ): Promise<number> {
 	const start = Date.now();
+	let lastState = '';
 	while (Date.now() - start < timeoutMs) {
 		const kernel = await getNotebookKernel(notebookUri);
-		if (kernel && kernel.status !== 'dead' && kernel.status !== 'starting') {
+		if (!kernel) {
+			if (lastState !== 'none') {
+				robustLog(sink, 'Waiting for durable kernel: notebook has no kernel');
+				lastState = 'none';
+			}
+		} else if (kernel.status === 'dead' || kernel.status === 'starting') {
+			const state = `status:${kernel.status}`;
+			if (lastState !== state) {
+				robustLog(sink, `Waiting for durable kernel: status=${kernel.status}`);
+				lastState = state;
+			}
+		} else {
 			try {
 				const probe = await probeKernelNamespace(kernel, extensionPath);
 				if (probe.pid !== previousPid) {
 					robustLog(sink, `Kernel pid changed ${previousPid} -> ${probe.pid}`);
 					return probe.pid;
+				}
+				const state = `pid:${probe.pid}`;
+				if (lastState !== state) {
+					robustLog(sink, `Waiting for durable kernel: still pid ${probe.pid} status=${kernel.status}`);
+					lastState = state;
 				}
 			} catch (err) {
 				robustLogError(sink, 'Probe while waiting for durable kernel', err);
@@ -199,6 +217,7 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 	const dumpPath = dumpPathFor(deps.context, editor.notebook.uri);
 	await fs.promises.mkdir(path.dirname(dumpPath), { recursive: true });
 
+	robustLog(sink, 'Saving notebook variables before switching to a durable kernel…');
 	const dump = await vscode.window.withProgress(
 		{
 			location: vscode.ProgressLocation.Notification,
@@ -208,6 +227,7 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 		async () => dumpKernelNamespace(kernel, extensionPath, dumpPath, sink)
 	);
 
+	robustLog(sink, 'Starting durable Jupyter server…');
 	const record = await vscode.window.withProgress(
 		{
 			location: vscode.ProgressLocation.Notification,
@@ -218,11 +238,21 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 	);
 	robustLog(sink, `Durable server ${record.baseUrl} id=${record.id}`);
 
-	const remoteKernel = await startServerPythonKernel(record);
-	robustLog(sink, `Durable server kernel ${remoteKernel.id} (${remoteKernel.name})`);
-
-	robustLog(sink, 'Selecting durable kernel for the notebook');
+	robustLog(sink, 'Attaching the notebook kernel already shown in the kernel dropdown');
 	await selectDurableKernel(editor, deps.manager);
+	const sessions = await listServerSessions(record);
+	const relative = notebookServerRelativePath(
+		editor.notebook.uri.fsPath,
+		(vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath)
+	);
+	const attached = sessions.find(
+		(session) => (session.path || session.notebook?.path || '').replace(/\\/g, '/') === relative
+	);
+	const remoteKernel = {
+		id: attached?.kernel?.id || 'durable-attached',
+		name: attached?.kernel?.name || 'displayed',
+	};
+	robustLog(sink, `Durable server kernel ${remoteKernel.id} (${remoteKernel.name})`);
 
 	const newPid = await waitForKernelPidChange(
 		editor.notebook.uri,
@@ -240,6 +270,7 @@ export async function makeNotebookKernelRobust(deps: MakeRobustDeps): Promise<vo
 		throw new Error('Durable kernel is not attached after selection.');
 	}
 
+	robustLog(sink, 'Restoring notebook variables on the durable kernel…');
 	const restore = await vscode.window.withProgress(
 		{
 			location: vscode.ProgressLocation.Notification,

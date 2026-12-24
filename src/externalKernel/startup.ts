@@ -5,6 +5,8 @@ import { DurableServerManager } from './DurableServerManager';
 import { DurableJupyterServerCollection } from './jupyterServerCollection';
 import { DurableKernelStatusMonitor } from './statusMonitor';
 import { selectDurableNotebookKernel } from './selectDurableKernel';
+import { ensureDurableKernelForFirstRun } from './attachDurableKernel';
+import { setDurablePreExecuteHook } from './durablePreExecute';
 import { buildDurableStatusMenuItems } from './durableStatusMenu';
 import { throwIfCancelled, withDurableKernelProgress } from './durableProgress';
 import { isKernelAccessRevokedError } from './kernelAccess';
@@ -112,6 +114,73 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 			}
 		}
 	};
+
+	const prepareFirstRun = async (notebook: vscode.NotebookDocument) => {
+		try {
+			await ensureCollection();
+			await ensureDurableKernelForFirstRun(notebook, manager);
+			await monitor.refresh();
+		} catch (err) {
+			robustLogError(manager.outputChannel, 'Could not attach durable kernel before first run', err);
+			throw err;
+		}
+	};
+
+	setDurablePreExecuteHook(prepareFirstRun);
+	context.subscriptions.push({
+		dispose: () => setDurablePreExecuteHook(undefined),
+	});
+
+	const executeHijacks: vscode.Disposable[] = [];
+	const enhancementsOwnExecute = () => isFeatureEnabled('jupyterEnhancements');
+	let executeHijackGeneration = 0;
+	const registerDurableExecuteHijacks = () => {
+		executeHijackGeneration += 1;
+		const generation = executeHijackGeneration;
+		while (executeHijacks.length > 0) {
+			executeHijacks.pop()?.dispose();
+		}
+		if (enhancementsOwnExecute()) {
+			return;
+		}
+		for (const command of [
+			'notebook.cell.execute',
+			'notebook.execute',
+			'notebook.cell.executeAndSelectBelow',
+			'notebook.cell.executeAndFocusContainer',
+		]) {
+			const wrapper = vscode.commands.registerCommand(command, async (args) => {
+				const notebook = vscode.window.activeNotebookEditor?.notebook;
+				if (notebook) {
+					await prepareFirstRun(notebook);
+				}
+				wrapper.dispose();
+				try {
+					await vscode.commands.executeCommand(command, args);
+				} finally {
+					if (generation === executeHijackGeneration) {
+						registerDurableExecuteHijacks();
+					}
+				}
+			});
+			executeHijacks.push(wrapper);
+		}
+	};
+	registerDurableExecuteHijacks();
+	context.subscriptions.push(
+		vscode.workspace.onDidChangeConfiguration((event) => {
+			if (event.affectsConfiguration('jupyter-cell-tags.features.jupyterEnhancements')) {
+				registerDurableExecuteHijacks();
+			}
+		}),
+		{
+			dispose: () => {
+				while (executeHijacks.length > 0) {
+					executeHijacks.pop()?.dispose();
+				}
+			},
+		}
+	);
 
 	context.subscriptions.push(
 		vscode.window.onDidChangeActiveNotebookEditor(() => {
@@ -262,7 +331,8 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 								startError = err;
 							}
 						}
-					}
+					},
+					{ sink: manager.outputChannel }
 				);
 			} catch (err) {
 				if (err instanceof vscode.CancellationError) {
@@ -274,13 +344,14 @@ export function activateExternalKernel(context: vscode.ExtensionContext): Durabl
 
 			if (startError) {
 				const detail = startError instanceof Error ? startError.message : String(startError);
-				const choice = await vscode.window.showWarningMessage(
-					`Could not auto-start durable server: ${detail}. Opening Kernel Picker — use “Durable Jupyter” → Connect, or fix jupyterEnhancements.kernel.pythonPath.`,
+				const choice = await vscode.window.showErrorMessage(
+					`Could not auto-start durable server: ${detail}.`,
 					'Show Log'
 				);
 				if (choice === 'Show Log') {
 					await vscode.commands.executeCommand('jupyter-cell-tags.externalKernel.showLog');
 				}
+				return;
 			}
 
 			try {
